@@ -89,9 +89,12 @@ void Pet::hear(int mood, std::uint64_t now)
     ++revision_;
 }
 
-void Pet::hear(Action action, std::uint64_t now)
+void Pet::hear(Action action, std::uint64_t now, std::uint32_t entropy)
 {
-    if (!shake_need_cue(now)) act(action, now, 0);
+    if (!voice_enabled() || (scene_ == Scene::Sleep && action != Action::Wake) || shake_need_cue(now)) return;
+    // The existing player phrase opens the mode picker from home and care.
+    if (action == Action::Manual && (scene_ == Scene::Home || scene_ == Scene::Care)) action = Action::Game;
+    act(action, now, entropy);
 }
 
 void Pet::next_automatic_pose(std::uint32_t entropy)
@@ -106,7 +109,7 @@ bool Pet::rotates() const
            home_expression().cue == Cue::None;
 }
 
-bool Pet::accepts_voice() const
+bool Pet::can_start_care() const
 {
     return scene_ == Scene::Home || scene_ == Scene::Care || scene_ == Scene::Choose;
 }
@@ -167,19 +170,19 @@ void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
         if (scene_ == Scene::Home) enter(Scene::Care, now);
         break;
     case Action::Feed:
-        if (accepts_voice()) enter(Scene::Meal, now);
+        if (can_start_care()) enter(Scene::Meal, now);
         break;
     case Action::Game:
-        if (accepts_voice() && scene_ != Scene::Choose) enter(Scene::Choose, now);
+        if (can_start_care() && scene_ != Scene::Choose) enter(Scene::Choose, now);
         break;
     case Action::Toilet:
-        if (accepts_voice()) {
+        if (can_start_care()) {
             toilet_done_ = false;
             enter(Scene::Toilet, now);
         }
         break;
     case Action::Sleep:
-        if (accepts_voice()) enter(Scene::Sleep, now);
+        if (can_start_care()) enter(Scene::Sleep, now);
         break;
     case Action::Wake:
         if (scene_ == Scene::Sleep) {

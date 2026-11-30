@@ -214,7 +214,7 @@ void draw_pet(lgfx::LGFX_Sprite& canvas, const pet::Pet& state, const AvatarClip
         break;
     case Scene::Sleep:
         icon(canvas, image(icons::sleep), 314, 136, 77);
-        button(canvas, kBackButton, "轻触叫醒");
+        button(canvas, kBackButton, "叫醒");
         break;
     case Scene::Play:
         draw_game(canvas, state, now);

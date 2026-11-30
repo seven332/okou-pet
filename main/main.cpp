@@ -151,15 +151,20 @@ bool store_care(nvs_handle_t store, const pet::Care& care)
 }
 
 #if !AVATAR_STAGE_ASSETS
-void handle_voice(pet::Pet& state, std::uint64_t now)
+void handle_voice(pet::Pet& state, std::uint64_t now, std::uint32_t entropy)
 {
+    using pet::Action;
     const int command = pending_voice.exchange(VOICE_NONE, std::memory_order_relaxed);
     if (command >= AVATAR_RANDOM && command < AVATAR_MOOD_COUNT) {
         state.hear(command, now);
         return;
     }
-    constexpr std::array actions{pet::Action::Feed, pet::Action::Game, pet::Action::Toilet, pet::Action::Sleep};
-    if (command >= VOICE_FEED && command <= VOICE_SLEEP) state.hear(actions[command - VOICE_FEED], now);
+    constexpr std::array actions{
+        Action::Feed, Action::Game, Action::Toilet, Action::Sleep, Action::Status, Action::Care,
+        Action::Back, Action::Wake, Action::Manual, Action::Auto, Action::Pet,
+    };
+    static_assert(actions.size() == VOICE_NONE - VOICE_FEED);
+    if (command >= VOICE_FEED && command < VOICE_NONE) state.hear(actions[command - VOICE_FEED], now, entropy);
 }
 #endif
 }  // namespace
@@ -219,6 +224,9 @@ extern "C" void app_main()
     bool held = false;
     bool reported = false;
     bool sleeping = false;
+#if !AVATAR_STAGE_ASSETS
+    bool listening = true;
+#endif
     unsigned drawn_revision = 0;
     int drawn_mood = -1;
     std::int64_t next_frame = 0;
@@ -238,17 +246,19 @@ extern "C" void app_main()
             state.act(read_touch(touch, state, held), now, random);
         }
 #if !AVATAR_STAGE_ASSETS
-        handle_voice(state, now);
+        handle_voice(state, now, random);
+        const bool enabled = state.voice_enabled();
+        if (listening != enabled) {
+            listening = enabled;
+            avatar_voice_set_enabled(listening);
+            if (!listening) pending_voice.store(VOICE_NONE, std::memory_order_relaxed);
+        }
 #endif
 
         const bool dim = state.scene() == pet::Scene::Sleep;
         if (sleeping != dim) {
             sleeping = dim;
             display.setBrightness(dim ? 20 : 110);
-#if !AVATAR_STAGE_ASSETS
-            if (dim) pending_voice.store(VOICE_NONE, std::memory_order_relaxed);
-            avatar_voice_set_enabled(!dim);
-#endif
         }
         if (save && !(saved_care == state.care()) && now >= next_save) {
             if (store_care(save, state.care())) {

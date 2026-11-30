@@ -86,7 +86,7 @@ public:
     void act(Action action, std::uint64_t now, std::uint32_t entropy);
     void tick(std::uint64_t now, std::uint32_t entropy);
     void hear(int mood, std::uint64_t now);
-    void hear(Action action, std::uint64_t now);
+    void hear(Action action, std::uint64_t now, std::uint32_t entropy);
     void next_automatic_pose(std::uint32_t entropy);
     Action hit(Point point) const;
     Expression expression(std::uint64_t now) const;
@@ -96,7 +96,7 @@ public:
     int score() const { return score_; }
     bool auto_game() const { return auto_game_; }
     Point star() const { return kStars[star_]; }
-    bool accepts_voice() const;
+    bool voice_enabled() const { return scene_ != Scene::Play; }
     bool rotates() const;
     bool petting(std::uint64_t now) const { return scene_ == Scene::Home && now < react_until_; }
     bool relieved(std::uint64_t now) const { return scene_ == Scene::Toilet && now - scene_at_ >= 780; }
@@ -108,6 +108,7 @@ private:
     void enter(Scene scene, std::uint64_t now);
     void start_game(bool automatic, std::uint64_t now, std::uint32_t entropy);
     void pick_star(std::uint64_t now, std::uint32_t entropy);
+    bool can_start_care() const;
     bool shake_need_cue(std::uint64_t now);
     Expression home_expression() const;
 

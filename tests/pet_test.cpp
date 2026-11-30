@@ -42,8 +42,9 @@ void test_care_and_expressions()
         assert(pet.expression(start + 121).mood == Sweat);
         assert(pet.care() == before);
     }
-    for (auto action : {Action::Feed, Action::Game, Action::Toilet, Action::Sleep}) {
-        pet.hear(action, start + 130);
+    for (auto action : {Action::Feed, Action::Game, Action::Toilet, Action::Sleep, Action::Status,
+                        Action::Care, Action::Back, Action::Wake, Action::Manual, Action::Auto, Action::Pet}) {
+        pet.hear(action, start + 130, 0);
         assert(pet.cue_shake_elapsed(start + 130) == 0);
         assert(pet.scene() == Scene::Home);
         assert(pet.expression(start + 131).mood == Sweat);
@@ -75,7 +76,7 @@ void test_care_and_expressions()
     assert(pet.expression(start + 3651).cue == Cue::LowBattery);
 
     pet.act(Action::Sleep, start + 4000, 0);
-    assert(!pet.accepts_voice());
+    assert(pet.voice_enabled());
     pet.tick(start + 330000, 0);
     pet.act(Action::Wake, start + 330000, 0);
     assert(pet.care().energy == 100);
@@ -102,7 +103,7 @@ void test_care_and_expressions()
     assert(neutral.revision() == painted + 1);
     neutral.tick(2301, 0);
     assert(neutral.revision() == painted + 1);
-    neutral.hear(Action::Feed, 2310);
+    neutral.hear(Action::Feed, 2310, 0);
     assert(neutral.scene() == Scene::Meal);
     neutral.tick(3810, 0);
     assert(neutral.expression(3810).mood == Think);
@@ -169,6 +170,52 @@ void test_round_and_touch()
     assert(pet.care().happiness == 100);
 }
 
+void test_voice_navigation()
+{
+    Pet pet(Care{}, 0);
+    pet.hear(Action::Status, 10, 0);
+    assert(pet.scene() == Scene::Status);
+    pet.hear(Action::Back, 20, 0);
+    assert(pet.scene() == Scene::Home);
+    pet.hear(Action::Care, 30, 0);
+    assert(pet.scene() == Scene::Care);
+    pet.hear(Action::Back, 40, 0);
+    assert(pet.scene() == Scene::Home);
+    pet.hear(Action::Pet, 50, 0);
+    assert(pet.petting(51));
+
+    pet.hear(Action::Sleep, 60, 0);
+    assert(pet.scene() == Scene::Sleep && pet.voice_enabled());
+    pet.hear(Action::Feed, 70, 0);
+    assert(pet.scene() == Scene::Sleep);
+    pet.hear(Action::Wake, 80, 0);
+    assert(pet.scene() == Scene::Home);
+
+    pet.hear(Action::Manual, 90, 0);
+    assert(pet.scene() == Scene::Choose);
+    pet.hear(Action::Manual, 100, 5);
+    assert(pet.scene() == Scene::Play && !pet.voice_enabled() && !pet.auto_game());
+    assert(pet.star().x == kStars[5].x && pet.star().y == kStars[5].y);
+    const auto playing = pet.revision();
+    pet.hear(Action::Star, 110, 0);
+    pet.hear(Action::Back, 120, 0);
+    pet.hear(Happy, 130);
+    assert(pet.scene() == Scene::Play && pet.score() == 0 && pet.revision() == playing);
+    pet.act(Action::Star, 140, 0);
+    assert(pet.score() == 1);
+    pet.tick(20100, 0);
+    assert(pet.scene() == Scene::Finish && pet.voice_enabled());
+    pet.hear(Action::Back, 20110, 0);
+    assert(pet.scene() == Scene::Home);
+
+    Pet automatic(Care{}, 0);
+    automatic.hear(Action::Game, 10, 0);
+    automatic.hear(Action::Auto, 20, 0);
+    assert(automatic.scene() == Scene::Play && automatic.auto_game() && !automatic.voice_enabled());
+    automatic.act(Action::Back, 30, 0);
+    assert(automatic.scene() == Scene::Home && automatic.voice_enabled());
+}
+
 void test_time_and_save()
 {
     Pet pet(Care{}, 0);
@@ -202,5 +249,6 @@ int main()
     test_care_and_expressions();
     test_new_cue_takes_priority_over_petting();
     test_round_and_touch();
+    test_voice_navigation();
     test_time_and_save();
 }

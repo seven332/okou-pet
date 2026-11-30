@@ -14,6 +14,13 @@ enum {
     VOICE_GAME,
     VOICE_TOILET,
     VOICE_SLEEP,
+    VOICE_STATUS,
+    VOICE_CARE,
+    VOICE_BACK,
+    VOICE_WAKE,
+    VOICE_MANUAL,
+    VOICE_AUTO,
+    VOICE_PET,
     VOICE_NONE
 };
 void avatar_voice_start(i2c_master_bus_handle_t bus, void (*on_command)(int));

@@ -54,12 +54,20 @@ static const char *const COMMANDS[][3] = {
     {"bao qian", "dui bu qi", "wo cuo le"},
     {"yun dao", "kuai yun le", "wo dao le"},
     {"sui ji", "sui ji bo fang", "zi dong lun bo"},    // Random playback
-    {"chi fan", "wei ni", "chi bing gan"},             // Feed
-    {"wan you xi", "yi qi wan", "qu wan ba"},         // Play
+    {"wei shi", "chi fan", "chi bing gan"},            // Feed
+    {"wan shua", "wan you xi", "qu wan ba"},          // Play
     {"shang ce suo", "qu ce suo", "ru ce"},            // Toilet
     {"shui jiao", "wan an", "qu shui ba"},             // Sleep
+    {"zhuang tai", "kan zhuang tai", "cha kan zhuang tai"}, // Status
+    {"zhao gu", "zhao gu cai dan", "yao zhao gu"},     // Care
+    {"fan hui", "hui shou ye", "shang yi ye"},         // Back
+    {"jiao xing", "xing xing", "qi chuang"},           // Wake
+    {"yi qi wan", "wo lai wan", "wo men yi qi wan"},   // Player mode
+    {"zi ji wan", "ni zi ji wan", "zi dong wan"},      // Automatic mode
+    {"mo mo", "mo mo ni", "mo yi xia"},               // Pet
 };
-_Static_assert(sizeof COMMANDS / sizeof COMMANDS[0] == VOICE_SLEEP + 2, "Voice command count");
+_Static_assert(sizeof COMMANDS / sizeof COMMANDS[0] == VOICE_NONE + 1, "Voice command count");
+_Static_assert(sizeof COMMANDS / sizeof COMMANDS[0][0] <= ESP_MN_MAX_PHRASE_NUM, "Voice phrase capacity");
 static const int COMMAND_COUNT = sizeof COMMANDS / sizeof COMMANDS[0];
 static const size_t ALIASES_PER_COMMAND = sizeof COMMANDS[0] / sizeof COMMANDS[0][0];
 
