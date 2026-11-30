@@ -72,6 +72,11 @@ void test_care_and_expressions()
     assert(neutral.expression(5).mood == Wink);
     assert(neutral.care().happiness == 68);
     assert(neutral.expression(1100).mood == Idle);
+
+    neutral.select(Think);
+    neutral.act(Action::Pet, 1200, 0);
+    assert(neutral.petting(1205));
+    assert(neutral.expression(1205).mood == Think);
 }
 
 void test_round_and_touch()

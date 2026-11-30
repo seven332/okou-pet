@@ -71,7 +71,7 @@ Expression Pet::expression(std::uint64_t now) const
     case Scene::Play: return {now < react_until_ ? Happy : Idle};
     case Scene::Finish: return {Party};
     case Scene::Home:
-        if (petting(now)) return {Wink};
+        if (selected_ < 0 && petting(now)) return {Wink};
         return home_expression();
     default:
         return {home_expression().mood};
