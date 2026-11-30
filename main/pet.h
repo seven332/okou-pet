@@ -85,7 +85,8 @@ public:
     Pet(Care care, std::uint64_t now);
     void act(Action action, std::uint64_t now, std::uint32_t entropy);
     void tick(std::uint64_t now, std::uint32_t entropy);
-    void select(int mood);
+    void hear(int mood, std::uint64_t now);
+    void hear(Action action, std::uint64_t now);
     void next_automatic_pose(std::uint32_t entropy);
     Action hit(Point point) const;
     Expression expression(std::uint64_t now) const;
@@ -107,6 +108,7 @@ private:
     void enter(Scene scene, std::uint64_t now);
     void start_game(bool automatic, std::uint64_t now, std::uint32_t entropy);
     void pick_star(std::uint64_t now, std::uint32_t entropy);
+    bool shake_need_cue(std::uint64_t now);
     Expression home_expression() const;
 
     Care care_;

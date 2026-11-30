@@ -3,7 +3,7 @@
 A local desktop virtual pet for the Waveshare ESP32-S3-Touch-AMOLED-1.75C.
 
 - Tap the avatar or use the care menu to feed, play, use the toilet, and sleep. Tap the sleeping screen to wake.
-- The status page shows hunger, happiness, toilet need, and energy. Strong needs get a matching facial expression and emoji. Tap a pet with a visible need to shake its cue without interrupting the expression.
+- The status page shows hunger, happiness, toilet need, and energy. When a need emoji is visible, petting and any recognized voice command only shake the emoji for 420 ms. Use the touchscreen care menu to address the need.
 - Play a 20-second star game in player or automatic mode. The player high score and care values are saved in a dedicated NVS namespace.
 - Offline Chinese voice phrases select expressions or trigger care. A selected expression persists through care actions. Say “随机” to return to automatic expressions. The microphone capture pauses during sleep.
 - Avatar clips play forward and backward at their stored cadence. For a three-frame clip the sequence is A, B, C, B, A, B. Each turning frame is presented once.

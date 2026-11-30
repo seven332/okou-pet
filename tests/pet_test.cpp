@@ -36,17 +36,33 @@ void test_care_and_expressions()
     assert(!pet.petting(start + 110));
     assert(pet.care() == before);
 
-    pet.select(Happy);
-    assert(pet.expression(start + 121).mood == Happy);
-    assert(pet.expression(start + 121).cue == Cue::None);
+    for (int mood : {-1, static_cast<int>(Happy)}) {
+        pet.hear(mood, start + 120);
+        assert(pet.cue_shake_elapsed(start + 120) == 0);
+        assert(pet.expression(start + 121).mood == Sweat);
+        assert(pet.care() == before);
+    }
+    for (auto action : {Action::Feed, Action::Game, Action::Toilet, Action::Sleep}) {
+        pet.hear(action, start + 130);
+        assert(pet.cue_shake_elapsed(start + 130) == 0);
+        assert(pet.scene() == Scene::Home);
+        assert(pet.expression(start + 131).mood == Sweat);
+        assert(pet.expression(start + 131).cue == Cue::Toilet);
+        assert(!pet.petting(start + 131));
+        assert(pet.care() == before);
+    }
+    pet.act(Action::Status, start + 145, 0);
+    assert(pet.scene() == Scene::Status);
+    pet.act(Action::Back, start + 150, 0);
+    pet.act(Action::Care, start + 160, 0);
+    assert(pet.scene() == Scene::Care);
     pet.act(Action::Feed, start + 200, 0);
     pet.tick(start + 1700, 0);
     assert(pet.care().hunger == 37);
     assert(pet.care().happiness == 28);
     assert(pet.care().toilet == 100);
-    assert(pet.expression(start + 1701).mood == Happy);
+    assert(pet.expression(start + 1701).mood == Sweat);
 
-    pet.select(-1);
     pet.act(Action::Toilet, start + 1800, 0);
     assert(pet.scene() == Scene::Toilet);
     assert(pet.expression(start + 1801).mood == Confused);
@@ -73,7 +89,7 @@ void test_care_and_expressions()
     assert(neutral.care().happiness == 68);
     assert(neutral.expression(1100).mood == Idle);
 
-    neutral.select(Think);
+    neutral.hear(Think, 1190);
     neutral.act(Action::Pet, 1200, 0);
     assert(neutral.petting(1205));
     assert(neutral.expression(1205).mood == Think);
@@ -86,6 +102,32 @@ void test_care_and_expressions()
     assert(neutral.revision() == painted + 1);
     neutral.tick(2301, 0);
     assert(neutral.revision() == painted + 1);
+    neutral.hear(Action::Feed, 2310);
+    assert(neutral.scene() == Scene::Meal);
+    neutral.tick(3810, 0);
+    assert(neutral.expression(3810).mood == Think);
+    neutral.hear(-1, 3820);
+    assert(neutral.expression(3820).mood == Confused);
+    assert(neutral.expression(3820).cue == Cue::Toilet);
+}
+
+void test_new_cue_takes_priority_over_petting()
+{
+    Pet pet({22,60,15,85,0}, 0);
+    pet.act(Action::Pet, 899999, 0);
+    assert(pet.expression(899999).mood == Wink);
+    pet.tick(900000, 0);
+    const auto before = pet.care();
+    assert(pet.expression(900000).mood == Think);
+    assert(pet.expression(900000).cue == Cue::Food);
+    assert(!pet.expression(900000).urgent);
+    pet.hear(Happy, 900001);
+    assert(pet.expression(900001).mood == Think);
+    assert(pet.expression(900001).cue == Cue::Food);
+    assert(pet.care() == before);
+    assert(pet.cue_shake_elapsed(900001) == 0);
+    assert(pet.cue_shake_elapsed(900420) == 419);
+    assert(pet.cue_shake_elapsed(900421) == 420);
 }
 
 void test_round_and_touch()
@@ -158,6 +200,7 @@ int main()
 {
     test_loop();
     test_care_and_expressions();
+    test_new_cue_takes_priority_over_petting();
     test_round_and_touch();
     test_time_and_save();
 }

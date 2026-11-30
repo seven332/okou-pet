@@ -155,11 +155,11 @@ void handle_voice(pet::Pet& state, std::uint64_t now)
 {
     const int command = pending_voice.exchange(VOICE_NONE, std::memory_order_relaxed);
     if (command >= AVATAR_RANDOM && command < AVATAR_MOOD_COUNT) {
-        state.select(command);
+        state.hear(command, now);
         return;
     }
     constexpr std::array actions{pet::Action::Feed, pet::Action::Game, pet::Action::Toilet, pet::Action::Sleep};
-    if (command >= VOICE_FEED && command <= VOICE_SLEEP) state.act(actions[command - VOICE_FEED], now, 0);
+    if (command >= VOICE_FEED && command <= VOICE_SLEEP) state.hear(actions[command - VOICE_FEED], now);
 }
 #endif
 }  // namespace

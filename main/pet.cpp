@@ -70,21 +70,28 @@ Expression Pet::expression(std::uint64_t now) const
     case Scene::Choose: return {Happy};
     case Scene::Play: return {now < react_until_ ? Happy : Idle};
     case Scene::Finish: return {Party};
-    case Scene::Home:
-        if (selected_ < 0 && petting(now)) return {Wink};
-        return home_expression();
+    case Scene::Home: {
+        const auto expression = home_expression();
+        if (selected_ < 0 && expression.cue == Cue::None && petting(now)) return {Wink};
+        return expression;
+    }
     default:
         return {home_expression().mood};
     }
 }
 
-void Pet::select(int mood)
+void Pet::hear(int mood, std::uint64_t now)
 {
-    if (scene_ != Scene::Home || mood < -1 || mood >= MoodCount) return;
+    if (scene_ != Scene::Home || mood < -1 || mood >= MoodCount || shake_need_cue(now)) return;
     selected_ = mood;
     react_until_ = 0;
     shake_until_ = 0;
     ++revision_;
+}
+
+void Pet::hear(Action action, std::uint64_t now)
+{
+    if (!shake_need_cue(now)) act(action, now, 0);
 }
 
 void Pet::next_automatic_pose(std::uint32_t entropy)
@@ -107,6 +114,14 @@ bool Pet::accepts_voice() const
 std::uint64_t Pet::cue_shake_elapsed(std::uint64_t now) const
 {
     return now < shake_until_ ? kShakeDuration - (shake_until_ - now) : kShakeDuration;
+}
+
+bool Pet::shake_need_cue(std::uint64_t now)
+{
+    if (scene_ != Scene::Home || home_expression().cue == Cue::None) return false;
+    shake_until_ = now + kShakeDuration;
+    ++revision_;
+    return true;
 }
 
 void Pet::enter(Scene scene, std::uint64_t now)
@@ -140,13 +155,9 @@ void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
 {
     switch (action) {
     case Action::Pet:
-        if (scene_ != Scene::Home) return;
-        if (home_expression().cue != Cue::None) {
-            shake_until_ = now + kShakeDuration;
-        } else {
-            add(care_.happiness, 8);
-            react_until_ = now + 1100;
-        }
+        if (scene_ != Scene::Home || shake_need_cue(now)) return;
+        add(care_.happiness, 8);
+        react_until_ = now + 1100;
         ++revision_;
         break;
     case Action::Status:
