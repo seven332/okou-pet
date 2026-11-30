@@ -77,6 +77,15 @@ void test_care_and_expressions()
     neutral.act(Action::Pet, 1200, 0);
     assert(neutral.petting(1205));
     assert(neutral.expression(1205).mood == Think);
+    const auto painted = neutral.revision();
+    neutral.tick(2299, 0);
+    assert(neutral.revision() == painted);
+    neutral.tick(2300, 0);
+    assert(!neutral.petting(2300));
+    assert(neutral.expression(2300).mood == Think);
+    assert(neutral.revision() == painted + 1);
+    neutral.tick(2301, 0);
+    assert(neutral.revision() == painted + 1);
 }
 
 void test_round_and_touch()

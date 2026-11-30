@@ -207,6 +207,12 @@ void Pet::tick(std::uint64_t now, std::uint32_t entropy)
         ++revision_;
     }
     switch (scene_) {
+    case Scene::Home:
+        if (react_until_ && now >= react_until_) {
+            react_until_ = 0;
+            ++revision_;
+        }
+        break;
     case Scene::Meal:
         if (elapsed(now) >= 1500) {
             add(care_.hunger, -35);
