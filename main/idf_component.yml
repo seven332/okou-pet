@@ -10,5 +10,3 @@ dependencies:
     version: 1c0503e7e2dc5e1ecb2fd3da0a5d7e51e3574842
   espressif/esp_codec_dev:
     version: "==1.5.7"
-  waveshare/esp_lcd_touch_cst9217:
-    version: "==2.0.0"
