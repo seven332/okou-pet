@@ -7,8 +7,8 @@ namespace {
 constexpr std::uint64_t kNeedsPeriod = 15 * 60 * 1000;
 constexpr std::uint64_t kSleepRecovery = 5 * 60 * 1000;
 constexpr std::uint64_t kShakeDuration = 420;
-constexpr int kStarReactionDuration = 280;
-constexpr int kStarReachDuration = 100;
+constexpr int kStarReachDuration = 150;
+constexpr int kStarReturnDuration = 200;
 
 void add(int& value, int delta)
 {
@@ -70,7 +70,7 @@ Expression Pet::expression(std::uint64_t now) const
     case Scene::Meal: return {Laugh};
     case Scene::Toilet: return {relieved(now) ? Happy : Confused};
     case Scene::Choose: return {Happy};
-    case Scene::Play: return {now < react_until_ ? Happy : Idle};
+    case Scene::Play: return {star_phase_ == StarPhase::Returning ? Happy : Idle};
     case Scene::Finish: return {Party};
     case Scene::Home: {
         const auto expression = home_expression();
@@ -144,37 +144,30 @@ void Pet::start_game(bool automatic, std::uint64_t now, std::uint32_t entropy)
     score_ = 0;
     auto_game_ = automatic;
     star_ = entropy % kStars.size();
+    star_phase_ = StarPhase::Ready;
     next_auto_star_ = now + 570 + entropy % 571;
 }
 
-void Pet::pick_star(std::uint64_t now, std::uint32_t entropy)
+void Pet::reach_for_star(std::uint64_t now, std::uint32_t entropy)
 {
-    reach_start_ = game_avatar_offset(now);
-    constexpr Point center{kGameAvatar.x + kGameAvatar.width / 2, kGameAvatar.y + kGameAvatar.height / 2};
-    const auto caught = star();
-    reach_target_ = {(caught.x - center.x) * 2 / 3, (caught.y - center.y) * 2 / 3};
-    ++score_;
-    star_ = (star_ + 1 + entropy % (kStars.size() - 1)) % kStars.size();
-    react_until_ = now + kStarReactionDuration;
+    star_phase_ = StarPhase::Reaching;
+    star_phase_at_ = now;
     next_auto_star_ = now + 570 + entropy % 571;
     ++revision_;
 }
 
 Point Pet::game_avatar_offset(std::uint64_t now) const
 {
-    if (scene_ != Scene::Play || now >= react_until_) return {};
+    if (scene_ != Scene::Play || star_phase_ == StarPhase::Ready) return {};
 
-    const int remaining = static_cast<int>(react_until_ - now);
-    constexpr int return_duration = kStarReactionDuration - kStarReachDuration;
-    if (remaining <= return_duration) {
-        return {reach_target_.x * remaining / return_duration, reach_target_.y * remaining / return_duration};
-    }
-
-    const int elapsed = kStarReactionDuration - remaining;
-    return {
-        reach_start_.x + (reach_target_.x - reach_start_.x) * elapsed / kStarReachDuration,
-        reach_start_.y + (reach_target_.y - reach_start_.y) * elapsed / kStarReachDuration,
-    };
+    constexpr Point center{kGameAvatar.x + kGameAvatar.width / 2, kGameAvatar.y + kGameAvatar.height / 2};
+    const auto target = star();
+    const Point offset{(target.x - center.x) * 2 / 3, (target.y - center.y) * 2 / 3};
+    const bool returning = star_phase_ == StarPhase::Returning;
+    const int duration = returning ? kStarReturnDuration : kStarReachDuration;
+    const int elapsed = static_cast<int>(std::min<std::uint64_t>(now - star_phase_at_, duration));
+    const int progress = returning ? duration - elapsed : elapsed;
+    return {offset.x * progress / duration, offset.y * progress / duration};
 }
 
 void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
@@ -220,7 +213,8 @@ void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
         if (scene_ == Scene::Choose) start_game(action == Action::Auto, now, entropy);
         break;
     case Action::Star:
-        if (scene_ == Scene::Play && !auto_game_ && elapsed(now) < kRoundDuration) pick_star(now, entropy);
+        if (scene_ == Scene::Play && !auto_game_ && star_phase_ == StarPhase::Ready &&
+            elapsed(now) < kRoundDuration) reach_for_star(now, entropy);
         break;
     case Action::Back:
         if (scene_ == Scene::Status || scene_ == Scene::Care || scene_ == Scene::Choose ||
@@ -267,13 +261,28 @@ void Pet::tick(std::uint64_t now, std::uint32_t entropy)
         if (elapsed(now) >= 1850) enter(Scene::Home, now);
         break;
     case Scene::Play:
+        if (star_phase_ == StarPhase::Reaching) {
+            if (now - star_phase_at_ >= kStarReachDuration) {
+                star_phase_ = StarPhase::Returning;
+                star_phase_at_ = now;
+                ++score_;
+                ++revision_;
+            }
+            break;
+        }
+        if (star_phase_ == StarPhase::Returning) {
+            if (now - star_phase_at_ < kStarReturnDuration) break;
+            star_phase_ = StarPhase::Ready;
+            star_ = (star_ + 1 + entropy % (kStars.size() - 1)) % kStars.size();
+            ++revision_;
+        }
         if (elapsed(now) >= kRoundDuration) {
             if (!auto_game_) care_.best = std::max(care_.best, static_cast<std::uint16_t>(score_));
             add(care_.happiness, 25);
             add(care_.energy, -20);
             enter(Scene::Finish, now);
         } else if (auto_game_ && now >= next_auto_star_) {
-            pick_star(now, entropy);
+            reach_for_star(now, entropy);
         }
         break;
     default:
@@ -306,7 +315,8 @@ Action Pet::hit(Point point) const
     case Scene::Play: {
         const auto x = point.x - star().x;
         const auto y = point.y - star().y;
-        if (!auto_game_ && x * x + y * y <= kStarRadius * kStarRadius) return Action::Star;
+        if (!auto_game_ && star_phase_ == StarPhase::Ready &&
+            x * x + y * y <= kStarRadius * kStarRadius) return Action::Star;
         break;
     }
     case Scene::Sleep:

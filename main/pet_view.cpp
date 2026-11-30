@@ -150,9 +150,11 @@ void draw_game(lgfx::LGFX_Sprite& canvas, const Pet& state, std::uint64_t now)
     text(canvas, title, 344, 96, 1.25f);
     canvas.fillRoundRect(150, 111, 166, 5, 2, 0xe4e9da);
     canvas.fillRect(150, 111, remaining * 166 / kRoundDuration, 5, 0x789e26);
-    const auto star = state.star();
-    canvas.fillCircle(star.x, star.y, kStarRadius, kLime);
-    icon(canvas, image(icons::star), star.x - 24, star.y - 24, 48);
+    if (state.star_visible()) {
+        const auto star = state.star();
+        canvas.fillCircle(star.x, star.y, kStarRadius, kLime);
+        icon(canvas, image(icons::star), star.x - 24, star.y - 24, 48);
+    }
     button(canvas, kBackButton, "退出");
 }
 }

@@ -97,6 +97,7 @@ public:
     int score() const { return score_; }
     bool auto_game() const { return auto_game_; }
     Point star() const { return kStars[star_]; }
+    bool star_visible() const { return star_phase_ != StarPhase::Returning; }
     Point game_avatar_offset(std::uint64_t now) const;
     bool voice_enabled() const { return scene_ != Scene::Play; }
     bool rotates() const;
@@ -107,9 +108,11 @@ public:
     unsigned revision() const { return revision_; }
 
 private:
+    enum class StarPhase { Ready, Reaching, Returning };
+
     void enter(Scene scene, std::uint64_t now);
     void start_game(bool automatic, std::uint64_t now, std::uint32_t entropy);
-    void pick_star(std::uint64_t now, std::uint32_t entropy);
+    void reach_for_star(std::uint64_t now, std::uint32_t entropy);
     bool can_start_care() const;
     bool shake_need_cue(std::uint64_t now);
     Expression home_expression() const;
@@ -126,8 +129,8 @@ private:
     int selected_ = -1;
     int score_ = 0;
     unsigned star_ = 0;
-    Point reach_start_{};
-    Point reach_target_{};
+    StarPhase star_phase_ = StarPhase::Ready;
+    std::uint64_t star_phase_at_ = 0;
     bool auto_game_ = false;
     bool toilet_done_ = false;
 };
