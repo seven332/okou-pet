@@ -1,0 +1,80 @@
+name: Firmware
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  state-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test pet state and animation order
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Imain main/pet.cpp tests/pet_test.cpp -o /tmp/okou-pet-test
+          /tmp/okou-pet-test
+      - name: Test avatar decoding with keyframes and deltas
+        run: |
+          python3 tools/sample_pack.py /tmp/okou-pet-sample.pack
+          c++ -std=c++17 -Wall -Wextra -Werror -Itests/host -Imain main/pet.cpp main/avatar_clip.cpp tests/avatar_clip_test.cpp -lz -o /tmp/okou-pet-avatar-test
+          /tmp/okou-pet-avatar-test /tmp/okou-pet-sample.pack
+
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        mode: [assets, voice]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pack verified speech model
+        if: matrix.mode == 'voice'
+        run: python3 tools/pack_voice_model.py main/voice_model.bin
+      - name: Create a fixture avatar pack
+        if: matrix.mode == 'assets'
+        run: python3 tools/sample_pack.py main/avatar.pack
+      - name: Build ESP32-S3 app
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          mkdir dist
+          docker run --rm \
+            -e IDF_TARGET=esp32s3 \
+            -e "MODE=$MODE" \
+            -e "APP_VERSION=${GITHUB_SHA:0:12}-$MODE" \
+            -v "$PWD:/source:ro" \
+            -v "$PWD/dist:/out" \
+            espressif/idf:v5.5.4 bash -ec '
+              cp -a /source /tmp/project
+              cd /tmp/project
+              if [ "$MODE" = assets ]; then assets=ON; else assets=OFF; fi
+              idf.py -DPROJECT_VER="$APP_VERSION" -DAVATAR_STAGE_ASSETS="$assets" app
+              install -m 644 build/okou-pet.bin /out/okou-pet.bin
+            '
+      - name: Verify app image and partition size
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct
+          data = Path("dist/okou-pet.bin").read_bytes()
+          assert len(data) >= 288 and data[0] == 0xe9, "Invalid ESP image"
+          assert struct.unpack_from("<H", data, 12)[0] == 9, "Wrong ESP target"
+          assert struct.unpack_from("<I", data, 32)[0] == 0xabcd5432, "Not an application image"
+          assert len(data) <= 0x580000, "Image exceeds the current EspHub app slot"
+          print(f"{len(data):,} bytes in a {0x580000:,}-byte app slot")
+          PY
+          cd dist
+          sha256sum okou-pet.bin > okou-pet.sha256
+      - uses: actions/upload-artifact@v4
+        if: matrix.mode == 'voice'
+        with:
+          name: okou-pet-esp32s3-voice
+          path: dist/
+          if-no-files-found: error
