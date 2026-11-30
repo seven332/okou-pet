@@ -9,8 +9,6 @@
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "eh_agent.h"
-#include "esp_lcd_io_i2c.h"
-#include "esp_lcd_touch_cst9217.h"
 #include "esp_log.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -98,39 +96,49 @@ i2c_master_bus_handle_t init_bus()
     return bus;
 }
 
-esp_lcd_touch_handle_t init_touch(i2c_master_bus_handle_t bus)
+i2c_master_dev_handle_t init_touch(i2c_master_bus_handle_t bus)
 {
     if (!bus) return nullptr;
-    esp_lcd_panel_io_i2c_config_t io_config = ESP_LCD_TOUCH_IO_I2C_CST9217_CONFIG();
-    io_config.scl_speed_hz = 400000;
-    esp_lcd_panel_io_handle_t io = nullptr;
-    if (esp_lcd_new_panel_io_i2c(bus, &io_config, &io) != ESP_OK) return nullptr;
+    constexpr auto reset = GPIO_NUM_2;
+    if (gpio_set_level(reset, 0) != ESP_OK || gpio_set_direction(reset, GPIO_MODE_OUTPUT) != ESP_OK) return nullptr;
+    vTaskDelay(pdMS_TO_TICKS(10));
+    if (gpio_set_level(reset, 1) != ESP_OK) return nullptr;
+    vTaskDelay(pdMS_TO_TICKS(50));
 
-    esp_lcd_touch_config_t config{};
-    config.x_max = kScreenEdge;
-    config.y_max = kScreenEdge;
-    config.rst_gpio_num = GPIO_NUM_2;
-    config.int_gpio_num = GPIO_NUM_11;
-    config.levels.reset = 0;
-    config.levels.interrupt = 0;
-    esp_lcd_touch_handle_t touch = nullptr;
-    if (esp_lcd_touch_new_i2c_cst9217(io, &config, &touch) != ESP_OK) {
-        esp_lcd_panel_io_del(io);
+    i2c_device_config_t config{};
+    config.dev_addr_length = I2C_ADDR_BIT_LEN_7;
+    config.device_address = 0x5a;
+    config.scl_speed_hz = 100000;
+    i2c_master_dev_handle_t touch = nullptr;
+    if (i2c_master_bus_add_device(bus, &config, &touch) != ESP_OK) return nullptr;
+    const std::uint8_t normal_mode[] = {0xd1, 0x09};
+    if (i2c_master_transmit(touch, normal_mode, sizeof(normal_mode), 20) != ESP_OK) {
+        i2c_master_bus_rm_device(touch);
         return nullptr;
     }
     return touch;
 }
 
-pet::Action read_touch(esp_lcd_touch_handle_t touch, const pet::Pet& state, bool& held)
+pet::Action read_touch(i2c_master_dev_handle_t touch, const pet::Pet& state, bool& held)
 {
-    if (!touch || esp_lcd_touch_read_data(touch) != ESP_OK) return pet::Action::None;
-    std::uint16_t x = 0;
-    std::uint16_t y = 0;
-    std::uint8_t count = 0;
-    const bool down = esp_lcd_touch_get_coordinates(touch, &x, &y, nullptr, &count, 1) && count != 0;
+    if (!touch) return pet::Action::None;
+    constexpr std::uint8_t report_register[] = {0xd0, 0x00};
+    constexpr std::uint8_t ack[] = {0xd0, 0x00, 0xab};
+    std::uint8_t report[15];
+    // The board's CST9217 protocol requires an ACK write after reading a report.
+    if (i2c_master_transmit_receive(touch, report_register, sizeof(report_register), report, sizeof(report), 20) != ESP_OK ||
+        i2c_master_transmit(touch, ack, sizeof(ack), 20) != ESP_OK) {
+        return pet::Action::None;
+    }
+    const bool down = report[6] == 0xab && (report[5] & 0x7f) != 0 && (report[0] & 0x0f) == 0x06;
     const bool tapped = down && !held;
     held = down;
-    return tapped ? state.hit({x, y}) : pet::Action::None;
+    if (!tapped) return pet::Action::None;
+
+    // Waveshare's rotation-zero example mirrors both touch axes.
+    const int x = (report[1] << 4) | (report[3] >> 4);
+    const int y = (report[2] << 4) | (report[3] & 0x0f);
+    return state.hit({kScreenEdge - 1 - x, kScreenEdge - 1 - y});
 }
 
 pet::Care load_care(nvs_handle_t store)

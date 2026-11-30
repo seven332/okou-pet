@@ -32,4 +32,4 @@ The decoder test uses the host zlib library. CI checks the partition fit of both
 
 Bundled emoji graphics come from [Twemoji v14.0.2](https://github.com/twitter/twemoji/tree/v14.0.2). Copyright Twitter, Inc. and other contributors. Graphics are provided under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The firmware draws them at the size each scene needs.
 
-Rendering uses LovyanGFX's bundled efont Chinese font. The original avatar pack is supplied separately. EspHub, ESP-SR, and the Waveshare touch component retain their upstream terms.
+Rendering uses LovyanGFX's bundled efont Chinese font. The original avatar pack is supplied separately. EspHub and ESP-SR retain their upstream terms. Touch report handling and coordinate orientation follow the [Waveshare board example](https://github.com/waveshareteam/ESP32-S3-Touch-AMOLED-1.75C/blob/main/examples/arduino/examples/05_LVGL_Widgets/13_LVGL_Widgets.ino).
