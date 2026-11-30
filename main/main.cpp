@@ -203,8 +203,12 @@ extern "C" void app_main()
     AvatarClip clip;
 #if AVATAR_STAGE_ASSETS
     const auto pack_size = static_cast<std::size_t>(avatar_end - avatar_start);
-    const bool stored = avatar_store_assets(avatar_start, pack_size);
-    clip.open(nullptr, avatar_start, pack_size);
+    bool valid = clip.open(nullptr, avatar_start, pack_size);
+    for (int mood = 0; valid && mood < pet::MoodCount; ++mood) {
+        valid = clip.verify_track(static_cast<pet::Mood>(mood));
+        vTaskDelay(1);
+    }
+    const bool stored = valid && avatar_store_assets(avatar_start, pack_size);
 #else
     std::size_t pack_size = 0;
     auto* file = avatar_open_assets(&pack_size);

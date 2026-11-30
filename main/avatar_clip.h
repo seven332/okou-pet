@@ -17,6 +17,7 @@ public:
     ~AvatarClip();
 
     bool open(FILE* file, const std::uint8_t* memory, std::size_t length);
+    bool verify_track(pet::Mood mood);
     bool advance(pet::Mood mood);
     bool at_end() const { return valid_ && completed_cycle_; }
     bool valid() const { return valid_; }

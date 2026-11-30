@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.16)
 
 set(pack_file "${CMAKE_CURRENT_LIST_DIR}/main/avatar.pack")
-if(EXISTS "${pack_file}")
+# Track the optional file appearing and disappearing as well as its content.
+file(GLOB pack_inputs CONFIGURE_DEPENDS "${pack_file}")
+if(pack_inputs)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${pack_file}")
     file(SIZE "${pack_file}" pack_size)
     file(SHA256 "${pack_file}" pack_hash)

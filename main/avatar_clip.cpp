@@ -130,6 +130,20 @@ bool AvatarClip::seek_previous(int target)
     return true;
 }
 
+bool AvatarClip::verify_track(pet::Mood mood)
+{
+    if (!valid_) return false;
+    // Verifying a track reads the same buffers that playback uses.
+    mood_ = -1;
+    index_ = -1;
+    completed_cycle_ = false;
+    valid_ = index_track(mood);
+    for (int index = 0; valid_ && index < count_; ++index) {
+        valid_ = decode_record(index);
+    }
+    return valid_;
+}
+
 bool AvatarClip::advance(pet::Mood mood)
 {
     if (!valid_) return false;

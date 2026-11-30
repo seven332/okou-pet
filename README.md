@@ -16,14 +16,17 @@ Use ESP-IDF v5.5.4 and set the ESP32-S3 target. The app uses the existing 32 MiB
     python3 tools/pack_voice_model.py main/voice_model.bin
     IDF_TARGET=esp32s3 idf.py -B build-pet app
 
-The app can reuse the compatible avatar pack already installed in the device's LittleFS data partition. It shows bundled emoji faces on a fresh device. To build an installer for an avatar pack you have permission to use, place the pack at main/avatar.pack and build with -DAVATAR_STAGE_ASSETS=ON. Build the pet app with the same file present so both builds verify the same pack. The asset installer initializes an empty data partition and preserves existing files when mounting a compatible filesystem.
+The app can reuse the compatible avatar pack already installed in the device's LittleFS data partition. It shows bundled emoji faces on a fresh device. To build an installer for an avatar pack you have permission to use, place the pack at main/avatar.pack and build with -DAVATAR_STAGE_ASSETS=ON. Build the pet app with the same file present so both builds verify the same pack. The installer checks every frame before writing the avatar pack to LittleFS. It preserves other files on a compatible filesystem and initializes the partition when empty.
 
 ## Verification
 
     c++ -std=c++17 -Wall -Wextra -Werror -Imain main/pet.cpp tests/pet_test.cpp -o /tmp/okou-pet-test
     /tmp/okou-pet-test
+    python3 tools/sample_pack.py /tmp/okou-pet-sample.pack
+    c++ -std=c++17 -Wall -Wextra -Werror -Itests/host -Imain main/pet.cpp main/avatar_clip.cpp tests/avatar_clip_test.cpp -lz -o /tmp/okou-pet-avatar-test
+    /tmp/okou-pet-avatar-test /tmp/okou-pet-sample.pack
 
-CI builds the main application and a fixture asset installer and checks their sizes against the application slot. Real-board acceptance covers touch alignment, display and audio timing, and wake behavior.
+The decoder test uses the host zlib library. CI checks the partition fit of both images and publishes the main application artifact. The asset installer built from the test fixture is for build validation. Real-board acceptance covers touch alignment, display and audio timing, and wake behavior.
 
 ## Art and libraries
 
