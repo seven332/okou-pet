@@ -23,20 +23,10 @@ std::uint32_t read32(const std::uint8_t* data)
 
 AvatarClip::~AvatarClip()
 {
-    close();
-}
-
-void AvatarClip::close()
-{
     if (file_) std::fclose(file_);
     heap_caps_free(frame_);
     heap_caps_free(scratch_);
     heap_caps_free(checkpoints_);
-    file_ = nullptr;
-    memory_ = nullptr;
-    length_ = 0;
-    frame_ = scratch_ = checkpoints_ = nullptr;
-    valid_ = false;
 }
 
 bool AvatarClip::read(std::size_t offset, void* destination, std::size_t length) const
@@ -52,10 +42,6 @@ bool AvatarClip::read(std::size_t offset, void* destination, std::size_t length)
 
 bool AvatarClip::open(FILE* file, const std::uint8_t* memory, std::size_t length)
 {
-    close();
-    mood_ = -1;
-    index_ = -1;
-    completed_cycle_ = false;
     file_ = file;
     memory_ = memory;
     length_ = length;
@@ -64,21 +50,16 @@ bool AvatarClip::open(FILE* file, const std::uint8_t* memory, std::size_t length
     std::array<std::uint8_t, kHeaderSize> header;
     if (!read(0, header.data(), header.size()) || std::memcmp(header.data(), "OKA2", 4) != 0 ||
         read16(header.data() + 4) != kEdge || read16(header.data() + 10) != pet::MoodCount) {
-        close();
         return false;
     }
     const auto fps = read16(header.data() + 6);
     count_ = read16(header.data() + 8);
-    if (!fps || fps > 30 || count_ < 2 || count_ > kMaxFrames) {
-        close();
-        return false;
-    }
+    if (!fps || fps > 30 || count_ < 2 || count_ > kMaxFrames) return false;
 
     for (int i = 0; i < pet::MoodCount; ++i) offsets_[i] = read32(header.data() + 12 + i * 4);
     offsets_.back() = length;
     if (offsets_.front() != kHeaderSize ||
         std::adjacent_find(offsets_.begin(), offsets_.end(), std::greater_equal<std::uint32_t>{}) != offsets_.end()) {
-        close();
         return false;
     }
     for (std::size_t i = 0; i < palette_.size(); ++i) palette_[i] = read16(header.data() + kPaletteOffset + i * 2);
@@ -88,7 +69,6 @@ bool AvatarClip::open(FILE* file, const std::uint8_t* memory, std::size_t length
     scratch_ = static_cast<std::uint8_t*>(heap_caps_malloc(kPixels, kCaps));
     checkpoints_ = static_cast<std::uint8_t*>(heap_caps_malloc((1 + (count_ - 1) / kCheckpointStride) * kPixels, kCaps));
     valid_ = frame_ && scratch_ && checkpoints_;
-    if (!valid_) close();
     return valid_;
 }
 
@@ -161,7 +141,6 @@ bool AvatarClip::verify_track(pet::Mood mood)
     for (int index = 0; valid_ && index < count_; ++index) {
         valid_ = decode_record(index);
     }
-    if (!valid_) close();
     return valid_;
 }
 
@@ -172,10 +151,8 @@ bool AvatarClip::advance(pet::Mood mood)
         mood_ = mood;
         index_ = -1;
         sequence_ = pet::FrameSequence(count_);
-        if (!index_track(mood)) {
-            close();
-            return false;
-        }
+        valid_ = index_track(mood);
+        if (!valid_) return false;
     }
 
     const int next = static_cast<int>(sequence_.next());
@@ -186,13 +163,9 @@ bool AvatarClip::advance(pet::Mood mood)
         valid_ = decode_record(next);
         if (valid_ && next % kCheckpointStride == 0) std::memcpy(checkpoint(next), frame_, kPixels);
     }
-    if (!valid_) {
-        close();
-        return false;
-    }
-    if (next == 0) background_ = frame_[0];
+    if (valid_ && next == 0) background_ = frame_[0];
     index_ = next;
-    return true;
+    return valid_;
 }
 
 void AvatarClip::draw(lgfx::LGFX_Sprite& canvas, pet::Rect rect, bool dim) const
