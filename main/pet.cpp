@@ -152,7 +152,7 @@ void Pet::pick_star(std::uint64_t now, std::uint32_t entropy)
     reach_start_ = game_avatar_offset(now);
     constexpr Point center{kGameAvatar.x + kGameAvatar.width / 2, kGameAvatar.y + kGameAvatar.height / 2};
     const auto caught = star();
-    reach_target_ = {(caught.x - center.x) / 4, (caught.y - center.y) / 4};
+    reach_target_ = {(caught.x - center.x) * 2 / 3, (caught.y - center.y) * 2 / 3};
     ++score_;
     star_ = (star_ + 1 + entropy % (kStars.size() - 1)) % kStars.size();
     react_until_ = now + kStarReactionDuration;

@@ -154,7 +154,7 @@ void test_round_and_touch()
     assert(pet.score() == 1);
     assert(star.x > pet.star().x && star.y < pet.star().y);
     const auto reach = pet.game_avatar_offset(300);
-    assert(reach.x > 0 && reach.y < 0);
+    assert(reach.x == 65 && reach.y == -63);
     const auto returning = pet.game_avatar_offset(350);
     assert(returning.x > 0 && returning.x < reach.x);
     assert(returning.y < 0 && returning.y > reach.y);
@@ -162,7 +162,7 @@ void test_round_and_touch()
     const auto next_start = pet.game_avatar_offset(350);
     assert(next_start.x == returning.x && next_start.y == returning.y);
     const auto next_reach = pet.game_avatar_offset(450);
-    assert(next_reach.x < 0 && next_reach.y > 0);
+    assert(next_reach.x == -67 && next_reach.y == 48);
     const auto settled = pet.game_avatar_offset(630);
     assert(settled.x == 0 && settled.y == 0);
     pet.tick(20050, 0);
@@ -176,7 +176,7 @@ void test_round_and_touch()
     assert(pet.hit(pet.star()) == Action::None);
     pet.tick(20730, 0);
     const auto auto_reach = pet.game_avatar_offset(20830);
-    assert(auto_reach.x < 0 && auto_reach.y < 0);
+    assert(auto_reach.x == -81 && auto_reach.y == -26);
     pet.tick(21310, 0);
     pet.tick(21900, 0);
     assert(pet.score() == 3);
