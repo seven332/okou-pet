@@ -38,6 +38,7 @@ inline constexpr std::array<Rect, 4> kCareButtons{{
     {112, 286, 112, 71}, {242, 286, 112, 71},
 }};
 inline constexpr std::array<Rect, 2> kGameButtons{{{110, 301, 114, 65}, {242, 301, 114, 65}}};
+inline constexpr Rect kGameAvatar{128, 137, 210, 210};
 inline constexpr std::array<Point, 8> kStars{{
     {111,202}, {133,147}, {331,147}, {356,205}, {332,312}, {132,315}, {231,159}, {255,332}
 }};
@@ -96,6 +97,8 @@ public:
     int score() const { return score_; }
     bool auto_game() const { return auto_game_; }
     Point star() const { return kStars[star_]; }
+    bool star_visible() const { return star_phase_ != StarPhase::Returning; }
+    Point game_avatar_offset(std::uint64_t now) const;
     bool voice_enabled() const { return scene_ != Scene::Play; }
     bool rotates() const;
     bool petting(std::uint64_t now) const { return scene_ == Scene::Home && now < react_until_; }
@@ -105,9 +108,11 @@ public:
     unsigned revision() const { return revision_; }
 
 private:
+    enum class StarPhase { Ready, Reaching, Returning };
+
     void enter(Scene scene, std::uint64_t now);
     void start_game(bool automatic, std::uint64_t now, std::uint32_t entropy);
-    void pick_star(std::uint64_t now, std::uint32_t entropy);
+    void reach_for_star(std::uint64_t now, std::uint32_t entropy);
     bool can_start_care() const;
     bool shake_need_cue(std::uint64_t now);
     Expression home_expression() const;
@@ -124,6 +129,8 @@ private:
     int selected_ = -1;
     int score_ = 0;
     unsigned star_ = 0;
+    StarPhase star_phase_ = StarPhase::Ready;
+    std::uint64_t star_phase_at_ = 0;
     bool auto_game_ = false;
     bool toilet_done_ = false;
 };

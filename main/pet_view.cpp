@@ -83,7 +83,7 @@ Rect avatar_position(Scene scene)
     case Scene::Care: return {156, 55, 154, 154};
     case Scene::Choose:
     case Scene::Finish: return {143, 55, 180, 180};
-    case Scene::Play: return {128, 137, 210, 210};
+    case Scene::Play: return kGameAvatar;
     case Scene::Meal: return {80, 56, 306, 306};
     case Scene::Toilet: return {61, 92, 232, 232};
     case Scene::Sleep: return {83, 93, 300, 300};
@@ -150,9 +150,11 @@ void draw_game(lgfx::LGFX_Sprite& canvas, const Pet& state, std::uint64_t now)
     text(canvas, title, 344, 96, 1.25f);
     canvas.fillRoundRect(150, 111, 166, 5, 2, 0xe4e9da);
     canvas.fillRect(150, 111, remaining * 166 / kRoundDuration, 5, 0x789e26);
-    const auto star = state.star();
-    canvas.fillCircle(star.x, star.y, kStarRadius, kLime);
-    icon(canvas, image(icons::star), star.x - 24, star.y - 24, 48);
+    if (state.star_visible()) {
+        const auto star = state.star();
+        canvas.fillCircle(star.x, star.y, kStarRadius, kLime);
+        icon(canvas, image(icons::star), star.x - 24, star.y - 24, 48);
+    }
     button(canvas, kBackButton, "退出");
 }
 }
@@ -168,7 +170,10 @@ void draw_pet(lgfx::LGFX_Sprite& canvas, const pet::Pet& state, const AvatarClip
     canvas.setFont(&lgfx::fonts::efontCN_16);
     canvas.setTextDatum(lgfx::textdatum_t::middle_center);
     if (scene != Scene::Status) {
-        const auto rect = avatar_position(scene);
+        auto rect = avatar_position(scene);
+        const auto offset = state.game_avatar_offset(now);
+        rect.x += offset.x;
+        rect.y += offset.y;
         if (clip.valid()) clip.draw(canvas, rect, dim);
         else {
             const int edge = rect.width * 2 / 3;
