@@ -1,0 +1,14 @@
+dependencies:
+  lovyan03/lovyangfx:
+    git: https://github.com/lovyan03/LovyanGFX.git
+    version: dd228d15a03900ce658fd62e120dc7cc489915dd
+    require: public
+  joltwallet/littlefs:
+    version: "==1.23.3"
+  espressif/esp-sr:
+    git: https://github.com/espressif/esp-sr.git
+    version: 1c0503e7e2dc5e1ecb2fd3da0a5d7e51e3574842
+  espressif/esp_codec_dev:
+    version: "==1.5.7"
+  waveshare/esp_lcd_touch_cst9217:
+    version: "==2.0.0"

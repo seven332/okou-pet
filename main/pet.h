@@ -1,0 +1,128 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+
+namespace pet {
+
+enum Mood {
+    Idle, Happy, Nod, Shake, Sleepy, Surprise, Think, Shy, Laugh, Wink, Angry,
+    Cry, Pout, Confused, Sweat, Party, Cool, Please, Kiss, Dizzy, Focus, Sorry, Faint,
+    MoodCount
+};
+
+enum class Scene { Home, Status, Care, Choose, Meal, Toilet, Sleep, Play, Finish };
+enum class Action { None, Pet, Status, Care, Feed, Game, Toilet, Sleep, Wake, Manual, Auto, Star, Back };
+enum class Cue { None, Food, Sad, Toilet, Tired, LowBattery };
+
+struct Point { int x; int y; };
+
+struct Rect {
+    int x;
+    int y;
+    int width;
+    int height;
+
+    bool contains(Point point) const
+    {
+        return point.x >= x && point.x < x + width && point.y >= y && point.y < y + height;
+    }
+};
+
+inline constexpr Rect kStatusButton{181, 32, 104, 50};
+inline constexpr Rect kCareButton{170, 369, 126, 58};
+inline constexpr Rect kBackButton{181, 385, 104, 52};
+inline constexpr Rect kFaceTarget{67, 93, 332, 265};
+inline constexpr std::array<Rect, 4> kCareButtons{{
+    {112, 204, 112, 71}, {242, 204, 112, 71},
+    {112, 286, 112, 71}, {242, 286, 112, 71},
+}};
+inline constexpr std::array<Rect, 2> kGameButtons{{{110, 301, 114, 65}, {242, 301, 114, 65}}};
+inline constexpr std::array<Point, 8> kStars{{
+    {111,202}, {133,147}, {331,147}, {356,205}, {332,312}, {132,315}, {231,159}, {255,332}
+}};
+inline constexpr int kStarRadius = 41;
+inline constexpr std::uint64_t kRoundDuration = 20000;
+
+struct Care {
+    int hunger = 20;
+    int happiness = 60;
+    int toilet = 15;
+    int energy = 85;
+    std::uint16_t best = 0;
+
+    bool operator==(const Care& other) const
+    {
+        return hunger == other.hunger && happiness == other.happiness &&
+               toilet == other.toilet && energy == other.energy && best == other.best;
+    }
+};
+
+using SaveData = std::array<std::uint8_t, 7>;
+SaveData encode(const Care& care);
+bool decode(const SaveData& data, Care& care);
+int band(int value);
+
+class FrameSequence {
+public:
+    explicit FrameSequence(unsigned count = 1) : count_(count) {}
+    unsigned next();
+
+private:
+    unsigned count_;
+    unsigned index_ = 0;
+    bool forward_ = true;
+};
+
+struct Expression {
+    Mood mood;
+    Cue cue = Cue::None;
+    bool urgent = false;
+};
+
+class Pet {
+public:
+    Pet(Care care, std::uint64_t now);
+    void act(Action action, std::uint64_t now, std::uint32_t entropy);
+    void tick(std::uint64_t now, std::uint32_t entropy);
+    void select(int mood);
+    void next_automatic_pose(std::uint32_t entropy);
+    Action hit(Point point) const;
+    Expression expression(std::uint64_t now) const;
+
+    const Care& care() const { return care_; }
+    Scene scene() const { return scene_; }
+    int score() const { return score_; }
+    bool auto_game() const { return auto_game_; }
+    Point star() const { return kStars[star_]; }
+    bool accepts_voice() const;
+    bool rotates() const;
+    bool petting(std::uint64_t now) const { return scene_ == Scene::Home && now < react_until_; }
+    bool relieved(std::uint64_t now) const { return scene_ == Scene::Toilet && now - scene_at_ >= 780; }
+    std::uint64_t elapsed(std::uint64_t now) const { return now - scene_at_; }
+    std::uint64_t cue_shake_elapsed(std::uint64_t now) const;
+    unsigned revision() const { return revision_; }
+
+private:
+    void enter(Scene scene, std::uint64_t now);
+    void start_game(bool automatic, std::uint64_t now, std::uint32_t entropy);
+    void pick_star(std::uint64_t now, std::uint32_t entropy);
+    Expression home_expression() const;
+
+    Care care_;
+    Scene scene_ = Scene::Home;
+    std::uint64_t scene_at_;
+    std::uint64_t next_needs_;
+    std::uint64_t react_until_ = 0;
+    std::uint64_t shake_until_ = 0;
+    std::uint64_t next_auto_star_ = 0;
+    unsigned revision_ = 0;
+    Mood automatic_pose_ = Idle;
+    int selected_ = -1;
+    int score_ = 0;
+    unsigned star_ = 0;
+    bool auto_game_ = false;
+    bool toilet_done_ = false;
+};
+
+}  // namespace pet

@@ -1,0 +1,149 @@
+#include "pet.h"
+
+#include <cassert>
+#include <cstdint>
+
+using namespace pet;
+
+void test_loop()
+{
+    FrameSequence three(3);
+    for (unsigned frame : {0U, 1U, 2U, 1U, 0U, 1U, 2U, 1U, 0U}) {
+        assert(three.next() == frame);
+    }
+    FrameSequence two(2);
+    for (unsigned frame : {0U, 1U, 0U, 1U, 0U, 1U}) assert(two.next() == frame);
+    FrameSequence long_clip(66);
+    for (unsigned frame = 0; frame < 66; ++frame) assert(long_clip.next() == frame);
+    for (int frame = 64; frame >= 0; --frame) assert(long_clip.next() == static_cast<unsigned>(frame));
+    assert(long_clip.next() == 1);
+}
+
+void test_care_and_expressions()
+{
+    constexpr std::uint64_t start = 100;
+    Pet pet({72,20,83,25,0}, start);
+    assert(band(29) == 0 && band(30) == 1 && band(69) == 1 && band(70) == 2);
+    assert(pet.expression(start).mood == Sweat);
+    assert(pet.expression(start).cue == Cue::Toilet);
+    assert(pet.expression(start).urgent);
+
+    const auto before = pet.care();
+    pet.act(Action::Pet, start + 100, 0);
+    assert(pet.expression(start + 110).mood == Sweat);
+    assert(pet.expression(start + 110).cue == Cue::Toilet);
+    assert(pet.cue_shake_elapsed(start + 110) == 10);
+    assert(!pet.petting(start + 110));
+    assert(pet.care() == before);
+
+    pet.select(Happy);
+    assert(pet.expression(start + 121).mood == Happy);
+    assert(pet.expression(start + 121).cue == Cue::None);
+    pet.act(Action::Feed, start + 200, 0);
+    pet.tick(start + 1700, 0);
+    assert(pet.care().hunger == 37);
+    assert(pet.care().happiness == 28);
+    assert(pet.care().toilet == 100);
+    assert(pet.expression(start + 1701).mood == Happy);
+
+    pet.select(-1);
+    pet.act(Action::Toilet, start + 1800, 0);
+    assert(pet.scene() == Scene::Toilet);
+    assert(pet.expression(start + 1801).mood == Confused);
+    pet.tick(start + 2580, 0);
+    assert(pet.relieved(start + 2580));
+    assert(pet.care().toilet == 0);
+    assert(pet.expression(start + 2590).mood == Happy);
+    pet.tick(start + 3650, 0);
+    assert(pet.expression(start + 3651).mood == Sleepy);
+    assert(pet.expression(start + 3651).cue == Cue::LowBattery);
+
+    pet.act(Action::Sleep, start + 4000, 0);
+    assert(!pet.accepts_voice());
+    pet.tick(start + 330000, 0);
+    pet.act(Action::Wake, start + 330000, 0);
+    assert(pet.care().energy == 100);
+    assert(pet.expression(start + 330010).mood == Pout);
+    assert(pet.expression(start + 330010).cue == Cue::Sad);
+
+    Pet neutral(Care{}, 0);
+    neutral.act(Action::Pet, 0, 0);
+    assert(neutral.petting(5));
+    assert(neutral.expression(5).mood == Wink);
+    assert(neutral.care().happiness == 68);
+    assert(neutral.expression(1100).mood == Idle);
+}
+
+void test_round_and_touch()
+{
+    Pet pet(Care{}, 0);
+    assert(pet.hit({233,52}) == Action::Status);
+    assert(pet.hit({233,395}) == Action::Care);
+    assert(pet.hit({233,190}) == Action::Pet);
+    assert(pet.hit({0,0}) == Action::None);
+    pet.act(Action::Care, 10, 0);
+    assert(pet.hit({162,238}) == Action::Feed);
+    assert(pet.hit({290,238}) == Action::Game);
+    assert(pet.hit({162,316}) == Action::Toilet);
+    assert(pet.hit({290,316}) == Action::Sleep);
+    pet.act(Action::Game, 20, 0);
+    assert(pet.hit({165,333}) == Action::Manual);
+    pet.act(Action::Manual, 50, 2);
+    const auto star = pet.star();
+    assert(pet.hit(star) == Action::Star);
+    pet.act(Action::Star, 200, 0);
+    assert(pet.score() == 1);
+    assert(star.x != pet.star().x || star.y != pet.star().y);
+    pet.act(Action::Star, 500, 4);
+    pet.tick(20050, 0);
+    assert(pet.scene() == Scene::Finish);
+    assert(pet.care().best == 2);
+    assert(pet.care().energy == 65);
+    assert(pet.care().happiness == 85);
+    pet.act(Action::Back, 20100, 0);
+    pet.act(Action::Game, 20120, 0);
+    pet.act(Action::Auto, 20150, 0);
+    assert(pet.hit(pet.star()) == Action::None);
+    pet.tick(20730, 0);
+    pet.tick(21310, 0);
+    pet.tick(21900, 0);
+    assert(pet.score() == 3);
+    pet.tick(40150, 0);
+    assert(pet.care().best == 2);
+    assert(pet.care().happiness == 100);
+}
+
+void test_time_and_save()
+{
+    Pet pet(Care{}, 0);
+    pet.tick(900000, 0);
+    assert((pet.care() == Care{28,56,20,81,0}));
+    pet.act(Action::Sleep, 900000, 0);
+    pet.tick(1800000, 0);
+    assert(pet.care().hunger == 28);
+    pet.act(Action::Wake, 1800000, 0);
+    pet.tick(2699999, 0);
+    assert(pet.care().hunger == 28);
+    pet.tick(2700000, 0);
+    assert((pet.care() == Care{36,52,25,96,0}));
+
+    const Care original{100,20,30,0,404};
+    SaveData data = encode(original);
+    Care restored;
+    assert(decode(data, restored));
+    assert(restored == original);
+    data[0] = 7;
+    assert(!decode(data, restored));
+    data = encode(original);
+    data[1] = 101;
+    assert(!decode(data, restored));
+    assert(restored == original);
+}
+
+int main()
+{
+    test_loop();
+    test_care_and_expressions();
+    test_round_and_touch();
+    test_time_and_save();
+}

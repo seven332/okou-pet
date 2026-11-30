@@ -1,0 +1,280 @@
+#include "pet.h"
+
+#include <algorithm>
+
+namespace pet {
+namespace {
+constexpr std::uint64_t kNeedsPeriod = 15 * 60 * 1000;
+constexpr std::uint64_t kSleepRecovery = 5 * 60 * 1000;
+constexpr std::uint64_t kShakeDuration = 420;
+
+void add(int& value, int delta)
+{
+    value = std::clamp(value + delta, 0, 100);
+}
+}
+
+SaveData encode(const Care& care)
+{
+    return {1, static_cast<std::uint8_t>(care.hunger), static_cast<std::uint8_t>(care.happiness),
+            static_cast<std::uint8_t>(care.toilet), static_cast<std::uint8_t>(care.energy),
+            static_cast<std::uint8_t>(care.best), static_cast<std::uint8_t>(care.best >> 8)};
+}
+
+bool decode(const SaveData& data, Care& care)
+{
+    if (data[0] != 1 || std::any_of(data.begin() + 1, data.begin() + 5, [](int value) { return value > 100; })) {
+        return false;
+    }
+    care = {data[1], data[2], data[3], data[4], static_cast<std::uint16_t>(data[5] | (data[6] << 8))};
+    return true;
+}
+
+int band(int value)
+{
+    return value < 30 ? 0 : value < 70 ? 1 : 2;
+}
+
+unsigned FrameSequence::next()
+{
+    if (count_ <= 1) return 0;
+    const unsigned result = index_;
+    if (index_ == 0) forward_ = true;
+    if (index_ + 1 == count_) forward_ = false;
+    index_ = forward_ ? index_ + 1 : index_ - 1;
+    return result;
+}
+
+Pet::Pet(Care care, std::uint64_t now)
+    : care_(care), scene_at_(now), next_needs_(now + kNeedsPeriod) {}
+
+Expression Pet::home_expression() const
+{
+    if (selected_ >= 0) return {static_cast<Mood>(selected_)};
+    if (band(care_.toilet) == 2) return {Sweat, Cue::Toilet, true};
+    if (band(care_.hunger) == 2) return {Please, Cue::Food, true};
+    if (band(care_.energy) == 0) return {Sleepy, Cue::LowBattery, true};
+    if (band(care_.happiness) == 0) return {Pout, Cue::Sad};
+    if (band(care_.toilet) == 1) return {Confused, Cue::Toilet};
+    if (band(care_.hunger) == 1) return {Think, Cue::Food};
+    if (band(care_.energy) == 1) return {Idle, Cue::Tired};
+    return {band(care_.happiness) == 2 ? Happy : automatic_pose_};
+}
+
+Expression Pet::expression(std::uint64_t now) const
+{
+    switch (scene_) {
+    case Scene::Sleep: return {Sleepy};
+    case Scene::Meal: return {Laugh};
+    case Scene::Toilet: return {relieved(now) ? Happy : Confused};
+    case Scene::Choose: return {Happy};
+    case Scene::Play: return {now < react_until_ ? Happy : Idle};
+    case Scene::Finish: return {Party};
+    case Scene::Home:
+        if (petting(now)) return {Wink};
+        return home_expression();
+    default:
+        return {home_expression().mood};
+    }
+}
+
+void Pet::select(int mood)
+{
+    if (scene_ != Scene::Home || mood < -1 || mood >= MoodCount) return;
+    selected_ = mood;
+    react_until_ = 0;
+    shake_until_ = 0;
+    ++revision_;
+}
+
+void Pet::next_automatic_pose(std::uint32_t entropy)
+{
+    automatic_pose_ = static_cast<Mood>((automatic_pose_ + 1 + entropy % (MoodCount - 1)) % MoodCount);
+    ++revision_;
+}
+
+bool Pet::rotates() const
+{
+    return scene_ == Scene::Home && selected_ < 0 && band(care_.happiness) == 1 &&
+           home_expression().cue == Cue::None;
+}
+
+bool Pet::accepts_voice() const
+{
+    return scene_ == Scene::Home || scene_ == Scene::Care || scene_ == Scene::Choose;
+}
+
+std::uint64_t Pet::cue_shake_elapsed(std::uint64_t now) const
+{
+    return now < shake_until_ ? kShakeDuration - (shake_until_ - now) : kShakeDuration;
+}
+
+void Pet::enter(Scene scene, std::uint64_t now)
+{
+    scene_ = scene;
+    scene_at_ = now;
+    react_until_ = 0;
+    shake_until_ = 0;
+    ++revision_;
+}
+
+void Pet::start_game(bool automatic, std::uint64_t now, std::uint32_t entropy)
+{
+    enter(Scene::Play, now);
+    score_ = 0;
+    auto_game_ = automatic;
+    star_ = entropy % kStars.size();
+    next_auto_star_ = now + 570 + entropy % 571;
+}
+
+void Pet::pick_star(std::uint64_t now, std::uint32_t entropy)
+{
+    ++score_;
+    star_ = (star_ + 1 + entropy % (kStars.size() - 1)) % kStars.size();
+    react_until_ = now + 280;
+    next_auto_star_ = now + 570 + entropy % 571;
+    ++revision_;
+}
+
+void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
+{
+    switch (action) {
+    case Action::Pet:
+        if (scene_ != Scene::Home) return;
+        if (home_expression().cue != Cue::None) {
+            shake_until_ = now + kShakeDuration;
+        } else {
+            add(care_.happiness, 8);
+            react_until_ = now + 1100;
+        }
+        ++revision_;
+        break;
+    case Action::Status:
+        if (scene_ == Scene::Home) enter(Scene::Status, now);
+        break;
+    case Action::Care:
+        if (scene_ == Scene::Home) enter(Scene::Care, now);
+        break;
+    case Action::Feed:
+        if (accepts_voice()) enter(Scene::Meal, now);
+        break;
+    case Action::Game:
+        if (accepts_voice() && scene_ != Scene::Choose) enter(Scene::Choose, now);
+        break;
+    case Action::Toilet:
+        if (accepts_voice()) {
+            toilet_done_ = false;
+            enter(Scene::Toilet, now);
+        }
+        break;
+    case Action::Sleep:
+        if (accepts_voice()) enter(Scene::Sleep, now);
+        break;
+    case Action::Wake:
+        if (scene_ == Scene::Sleep) {
+            const auto slept = elapsed(now);
+            next_needs_ += slept;
+            if (slept >= kSleepRecovery) care_.energy = 100;
+            enter(Scene::Home, now);
+        }
+        break;
+    case Action::Manual:
+    case Action::Auto:
+        if (scene_ == Scene::Choose) start_game(action == Action::Auto, now, entropy);
+        break;
+    case Action::Star:
+        if (scene_ == Scene::Play && !auto_game_ && elapsed(now) < kRoundDuration) pick_star(now, entropy);
+        break;
+    case Action::Back:
+        if (scene_ == Scene::Status || scene_ == Scene::Care || scene_ == Scene::Choose ||
+            scene_ == Scene::Play || scene_ == Scene::Finish) enter(Scene::Home, now);
+        break;
+    case Action::None:
+        break;
+    }
+}
+
+void Pet::tick(std::uint64_t now, std::uint32_t entropy)
+{
+    if (scene_ != Scene::Sleep && now >= next_needs_) {
+        const auto elapsed_periods = 1 + (now - next_needs_) / kNeedsPeriod;
+        const auto steps = static_cast<int>(std::min<std::uint64_t>(elapsed_periods, 25));
+        next_needs_ += elapsed_periods * kNeedsPeriod;
+        add(care_.hunger, 8 * steps);
+        add(care_.toilet, 5 * steps);
+        add(care_.happiness, -4 * steps);
+        add(care_.energy, -4 * steps);
+        ++revision_;
+    }
+    switch (scene_) {
+    case Scene::Meal:
+        if (elapsed(now) >= 1500) {
+            add(care_.hunger, -35);
+            add(care_.happiness, 8);
+            add(care_.toilet, 20);
+            enter(Scene::Home, now);
+        }
+        break;
+    case Scene::Toilet:
+        if (relieved(now) && !toilet_done_) {
+            care_.toilet = 0;
+            toilet_done_ = true;
+            ++revision_;
+        }
+        if (elapsed(now) >= 1850) enter(Scene::Home, now);
+        break;
+    case Scene::Play:
+        if (elapsed(now) >= kRoundDuration) {
+            if (!auto_game_) care_.best = std::max(care_.best, static_cast<std::uint16_t>(score_));
+            add(care_.happiness, 25);
+            add(care_.energy, -20);
+            enter(Scene::Finish, now);
+        } else if (auto_game_ && now >= next_auto_star_) {
+            pick_star(now, entropy);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+Action Pet::hit(Point point) const
+{
+    if (point.x < 0 || point.x >= 466 || point.y < 0 || point.y >= 466) return Action::None;
+    const auto dx = point.x - 233;
+    const auto dy = point.y - 233;
+    if (dx * dx + dy * dy > 233 * 233) return Action::None;
+    switch (scene_) {
+    case Scene::Home:
+        if (kStatusButton.contains(point)) return Action::Status;
+        if (kCareButton.contains(point)) return Action::Care;
+        return kFaceTarget.contains(point) ? Action::Pet : Action::None;
+    case Scene::Care: {
+        constexpr std::array<Action, 4> actions{Action::Feed, Action::Game, Action::Toilet, Action::Sleep};
+        for (unsigned index = 0; index < actions.size(); ++index) {
+            if (kCareButtons[index].contains(point)) return actions[index];
+        }
+        break;
+    }
+    case Scene::Choose:
+        if (kGameButtons[0].contains(point)) return Action::Manual;
+        if (kGameButtons[1].contains(point)) return Action::Auto;
+        break;
+    case Scene::Play: {
+        const auto x = point.x - star().x;
+        const auto y = point.y - star().y;
+        if (!auto_game_ && x * x + y * y <= kStarRadius * kStarRadius) return Action::Star;
+        break;
+    }
+    case Scene::Sleep:
+        return Action::Wake;
+    case Scene::Status:
+    case Scene::Finish:
+        break;
+    default:
+        return Action::None;
+    }
+    return kBackButton.contains(point) ? Action::Back : Action::None;
+}
+
+}  // namespace pet

@@ -1,3 +1,31 @@
 # Okou Pet
 
-Desktop virtual pet firmware for the Waveshare ESP32-S3-Touch-AMOLED-1.75C.
+A local desktop virtual pet for the Waveshare ESP32-S3-Touch-AMOLED-1.75C.
+
+- Tap the avatar or use the care menu to feed, play, use the toilet, and sleep. Tap the sleeping screen to wake.
+- The status page shows hunger, happiness, toilet need, and energy. Strong needs get a matching facial expression and emoji. Tap a pet with a visible need to shake its cue without interrupting the expression.
+- Play a 20-second star game in player or automatic mode. The player high score and care values are saved in a dedicated NVS namespace.
+- Offline Chinese voice phrases select expressions or trigger care. A selected expression persists through care actions. Say “随机” to return to automatic expressions. The microphone capture pauses during sleep.
+- Avatar clips play forward and backward at their stored cadence. For a three-frame clip the sequence is A, B, C, B, A, B. Each turning frame is presented once.
+
+## Build
+
+Use ESP-IDF v5.5.4 and set the ESP32-S3 target. The app uses the existing 32 MiB EspHub layout and 5.5 MiB application slot.
+
+    python3 tools/pack_voice_model.py main/voice_model.bin
+    IDF_TARGET=esp32s3 idf.py -B build-pet app
+
+The app can reuse the compatible avatar pack already installed in the device's LittleFS data partition. It shows bundled emoji faces on a fresh device. To build an installer for an avatar pack you have permission to use, place the pack at main/avatar.pack and build with -DAVATAR_STAGE_ASSETS=ON. Build the pet app with the same file present so both builds verify the same pack. The asset installer initializes an empty data partition and preserves existing files when mounting a compatible filesystem.
+
+## Verification
+
+    c++ -std=c++17 -Wall -Wextra -Werror -Imain main/pet.cpp tests/pet_test.cpp -o /tmp/okou-pet-test
+    /tmp/okou-pet-test
+
+CI builds the main application and a fixture asset installer and checks their sizes against the application slot. Real-board acceptance covers touch alignment, display and audio timing, and wake behavior.
+
+## Art and libraries
+
+Bundled emoji graphics come from [Twemoji v14.0.2](https://github.com/twitter/twemoji/tree/v14.0.2). Copyright Twitter, Inc. and other contributors. Graphics are provided under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The firmware draws them at the size each scene needs.
+
+Rendering uses LovyanGFX's bundled efont Chinese font. The original avatar pack is supplied separately. EspHub, ESP-SR, and the Waveshare touch component retain their upstream terms.
