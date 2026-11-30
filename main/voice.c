@@ -173,11 +173,7 @@ static void recognize_frame(const esp_mn_iface_t *model, model_iface_data_t *ins
                                     id <= AVATAR_MOOD_COUNT ? id - 1 : id - 2;
                 if (atomic_load(&enabled)) set_command(command);
                 *last_command = now;
-                if (eh_connected()) {
-                    char event[32];
-                    snprintf(event, sizeof event, "{\"id\":%d}", id);
-                    eh_event("avatar.voice.match", event);
-                }
+                ESP_LOGD(TAG, "Recognized command %d", id);
             }
         }
     }
