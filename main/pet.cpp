@@ -7,6 +7,8 @@ namespace {
 constexpr std::uint64_t kNeedsPeriod = 15 * 60 * 1000;
 constexpr std::uint64_t kSleepRecovery = 5 * 60 * 1000;
 constexpr std::uint64_t kShakeDuration = 420;
+constexpr int kStarReactionDuration = 280;
+constexpr int kStarReachDuration = 100;
 
 void add(int& value, int delta)
 {
@@ -147,11 +149,32 @@ void Pet::start_game(bool automatic, std::uint64_t now, std::uint32_t entropy)
 
 void Pet::pick_star(std::uint64_t now, std::uint32_t entropy)
 {
+    reach_start_ = game_avatar_offset(now);
+    constexpr Point center{kGameAvatar.x + kGameAvatar.width / 2, kGameAvatar.y + kGameAvatar.height / 2};
+    const auto caught = star();
+    reach_target_ = {(caught.x - center.x) / 4, (caught.y - center.y) / 4};
     ++score_;
     star_ = (star_ + 1 + entropy % (kStars.size() - 1)) % kStars.size();
-    react_until_ = now + 280;
+    react_until_ = now + kStarReactionDuration;
     next_auto_star_ = now + 570 + entropy % 571;
     ++revision_;
+}
+
+Point Pet::game_avatar_offset(std::uint64_t now) const
+{
+    if (scene_ != Scene::Play || now >= react_until_) return {};
+
+    const int remaining = static_cast<int>(react_until_ - now);
+    constexpr int return_duration = kStarReactionDuration - kStarReachDuration;
+    if (remaining <= return_duration) {
+        return {reach_target_.x * remaining / return_duration, reach_target_.y * remaining / return_duration};
+    }
+
+    const int elapsed = kStarReactionDuration - remaining;
+    return {
+        reach_start_.x + (reach_target_.x - reach_start_.x) * elapsed / kStarReachDuration,
+        reach_start_.y + (reach_target_.y - reach_start_.y) * elapsed / kStarReachDuration,
+    };
 }
 
 void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
