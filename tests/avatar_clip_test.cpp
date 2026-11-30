@@ -1,9 +1,12 @@
 #include "avatar_clip.h"
 #include "LovyanGFX.hpp"
+#include "esp_heap_caps.h"
 
 #include <cassert>
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <fcntl.h>
 #include <fstream>
 #include <iterator>
 #include <vector>
@@ -45,6 +48,32 @@ std::uint32_t track_offset(const std::vector<std::uint8_t>& pack, pet::Mood mood
     }
     return result;
 }
+
+void expect_closed(int fd)
+{
+    errno = 0;
+    assert(fcntl(fd, F_GETFD) == -1 && errno == EBADF);
+}
+
+void test_failed_open(const char* path, std::size_t pack_size)
+{
+    const auto allocations = host_heap::live_allocations;
+    AvatarClip clip;
+    auto* file = std::fopen(path, "rb");
+    assert(file);
+    const auto fd = fileno(file);
+    host_heap::allocations_before_failure = 2;
+    assert(!clip.open(file, nullptr, pack_size));
+    host_heap::allocations_before_failure = -1;
+    expect_closed(fd);
+    assert(host_heap::live_allocations == allocations);
+
+    file = std::fopen(path, "rb");
+    assert(file);
+    const auto short_fd = fileno(file);
+    assert(!clip.open(file, nullptr, 12));
+    expect_closed(short_fd);
+}
 }
 
 int main(int argc, char** argv)
@@ -53,6 +82,7 @@ int main(int argc, char** argv)
     std::ifstream input(argv[1], std::ios::binary);
     std::vector<std::uint8_t> pack{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
     assert(!pack.empty());
+    test_failed_open(argv[1], pack.size());
 
     AvatarClip installed;
     assert(installed.open(std::fopen(argv[1], "rb"), nullptr, pack.size()));
@@ -70,9 +100,20 @@ int main(int argc, char** argv)
     // Keep the header and record lengths intact while corrupting a later compressed track.
     const auto last = track_offset(pack, pet::Faint);
     pack.at(last + 4) = 0;
+    const auto allocations = host_heap::live_allocations;
     AvatarClip corrupt;
     assert(corrupt.open(nullptr, pack.data(), pack.size()));
     assert(corrupt.verify_track(pet::Idle));
     assert(!corrupt.verify_track(pet::Faint));
     assert(!corrupt.valid());
+    assert(host_heap::live_allocations == allocations);
+
+    auto* bad_file = std::tmpfile();
+    assert(bad_file && std::fwrite(pack.data(), 1, pack.size(), bad_file) == pack.size());
+    const auto bad_fd = fileno(bad_file);
+    assert(corrupt.open(bad_file, nullptr, pack.size()));
+    expect_frame(corrupt, pet::Idle, 0);
+    assert(!corrupt.advance(pet::Faint));
+    expect_closed(bad_fd);
+    assert(host_heap::live_allocations == allocations);
 }

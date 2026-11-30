@@ -16,6 +16,7 @@ public:
     AvatarClip& operator=(const AvatarClip&) = delete;
     ~AvatarClip();
 
+    // Takes ownership of file, including when opening fails.
     bool open(FILE* file, const std::uint8_t* memory, std::size_t length);
     bool verify_track(pet::Mood mood);
     bool advance(pet::Mood mood);
@@ -38,6 +39,7 @@ private:
         bool delta;
     };
 
+    void close();
     bool read(std::size_t offset, void* destination, std::size_t length) const;
     bool index_track(pet::Mood mood);
     bool decode_record(int record_index);
