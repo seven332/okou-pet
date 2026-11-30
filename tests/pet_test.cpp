@@ -144,6 +144,8 @@ void test_round_and_touch()
     assert(pet.hit({162,316}) == Action::Toilet);
     assert(pet.hit({290,316}) == Action::Sleep);
     pet.act(Action::Game, 20, 0);
+    assert(pet.hit({158,188}) == Action::SelectStars);
+    pet.act(Action::SelectStars, 30, 0);
     assert(pet.hit({165,333}) == Action::Manual);
     pet.act(Action::Manual, 50, 2);
     const auto star = pet.star();
@@ -186,6 +188,7 @@ void test_round_and_touch()
     assert(pet.care().happiness == 85);
     pet.act(Action::Back, 20400, 0);
     pet.act(Action::Game, 20420, 0);
+    pet.act(Action::SelectStars, 20430, 0);
     pet.act(Action::Auto, 20450, 0);
     assert(pet.hit(pet.star()) == Action::None);
     pet.tick(21020, 0);
@@ -230,6 +233,8 @@ void test_voice_navigation()
     assert(pet.scene() == Scene::Home);
 
     pet.hear(Action::Manual, 90, 0);
+    assert(pet.scene() == Scene::Games);
+    pet.hear(Action::SelectStars, 95, 0);
     assert(pet.scene() == Scene::Choose);
     pet.hear(Action::Manual, 100, 5);
     assert(pet.scene() == Scene::Play && !pet.voice_enabled() && !pet.auto_game());
@@ -250,10 +255,77 @@ void test_voice_navigation()
 
     Pet automatic(Care{}, 0);
     automatic.hear(Action::Game, 10, 0);
+    automatic.hear(Action::SelectStars, 15, 0);
     automatic.hear(Action::Auto, 20, 0);
     assert(automatic.scene() == Scene::Play && automatic.auto_game() && !automatic.voice_enabled());
     automatic.act(Action::Back, 30, 0);
     assert(automatic.scene() == Scene::Home && automatic.voice_enabled());
+}
+
+void test_prompt_games()
+{
+    for (const bool automatic : {false, true}) {
+        const auto mode = automatic ? Action::Auto : Action::Manual;
+
+        Pet cookie(Care{}, 0);
+        cookie.act(Action::Game, 10, 0);
+        assert(cookie.hit({308,188}) == Action::SelectCookie);
+        cookie.act(Action::SelectCookie, 20, 0);
+        cookie.act(mode, 100, 0);
+        assert(cookie.game() == Game::Cookie && cookie.prompt_phase() == PromptPhase::Preview);
+        assert(cookie.hit({130,320}) == Action::None);
+        cookie.tick(880, 0);
+        assert(cookie.prompt_phase() == PromptPhase::Answer && !cookie.voice_enabled());
+        assert(cookie.hit({130,320}) == (automatic ? Action::None : Action::AnswerLeft));
+        if (automatic) cookie.tick(1320, 0);
+        else cookie.act(Action::AnswerLeft, 1320, 0);
+        assert(cookie.score() == 1 && cookie.prompt_correct() && cookie.prompt_pick() == 0);
+        cookie.act(Action::AnswerLeft, 1321, 0);
+        assert(cookie.score() == 1);
+        cookie.tick(1940, 2);
+        assert(cookie.prompt_phase() == PromptPhase::Preview && cookie.prompt_target() == 2);
+        cookie.tick(20100, 0);
+        assert(cookie.scene() == Scene::Finish && cookie.care().best == 0 && cookie.care().energy == 65);
+
+        Pet faces(Care{}, 0);
+        faces.hear(Action::Game, 10, 0);
+        assert(faces.hit({158,280}) == Action::SelectFaces);
+        faces.hear(Action::SelectFaces, 20, 0);
+        faces.hear(mode, 100, 1);
+        assert(faces.game() == Game::Faces && faces.expression(100).mood == Wink);
+        faces.hear(Action::AnswerCenter, 110, 0);
+        assert(faces.score() == 0);
+        if (automatic) faces.tick(540, 99);
+        else faces.act(Action::AnswerLeft, 540, 0);
+        assert(faces.score() == 0 && faces.expression(540).mood == Confused);
+        faces.tick(1160, 2);
+        assert(faces.expression(1160).mood == Think);
+        if (automatic) faces.tick(1600, 0);
+        else faces.act(Action::AnswerRight, 1600, 0);
+        assert(faces.score() == 1 && faces.expression(1600).mood == Happy);
+
+        Pet beat(Care{}, 0);
+        beat.act(Action::Game, 10, 0);
+        assert(beat.hit({308,280}) == Action::SelectBeat);
+        beat.act(Action::SelectBeat, 20, 0);
+        beat.act(mode, 100, 0);
+        assert(beat.prompt_phase() == PromptPhase::Preview && beat.hit({130,320}) == Action::None);
+        if (!automatic) {
+            beat.act(Action::AnswerCenter, 200, 0);
+            assert(beat.early_beat() && beat.score() == 0);
+            beat.tick(820, 0);
+        }
+        const int first = automatic ? 100 : 820;
+        beat.tick(first + 520, 0);
+        assert(beat.prompt_phase() == PromptPhase::SecondBeat);
+        beat.tick(first + 1040, 0);
+        assert(beat.prompt_phase() == PromptPhase::Answer);
+        if (automatic) beat.tick(first + 1320, 0);
+        else beat.act(Action::AnswerCenter, first + 1320, 0);
+        assert(beat.score() == 1 && !beat.early_beat());
+        beat.act(Action::Back, first + 1400, 0);
+        assert(beat.scene() == Scene::Home && beat.care() == Care{});
+    }
 }
 
 void test_time_and_save()
@@ -290,5 +362,6 @@ int main()
     test_new_cue_takes_priority_over_petting();
     test_round_and_touch();
     test_voice_navigation();
+    test_prompt_games();
     test_time_and_save();
 }

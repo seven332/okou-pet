@@ -4,7 +4,7 @@ A local desktop virtual pet for the Waveshare ESP32-S3-Touch-AMOLED-1.75C.
 
 - Tap the avatar or use the care menu to feed, play, use the toilet, and sleep. Tap the sleeping screen or say “叫醒” to wake.
 - The status page shows hunger, happiness, toilet need, and energy. When a need emoji is visible, petting and any recognized voice command only shake the emoji for 420 ms. Use the touchscreen care menu to address the need.
-- Play a 20-second star game in player or automatic mode. The player high score and care values are saved in a dedicated NVS namespace.
+- Pick one of four 20-second games in Together or Solo mode. Catch stars, remember the covered cookie, match Okou's expression, or clap on the third beat. Solo shows Okou play the same game automatically. The Catch Stars player high score and care values are saved in a dedicated NVS namespace.
 - Use Chinese button labels such as “状态”, “照顾”, “喂食”, and “返回” as offline voice commands. Voice can select either game mode and return home from the result. During a round, microphone capture pauses and the touchscreen handles play and exit. Recognition and matched commands stay on the device.
 - A chosen expression persists through care actions. Say “随机” to return to automatic expressions.
 - Avatar clips play forward and backward at their stored cadence. For a three-frame clip the sequence is A, B, C, B, A, B. Each turning frame is presented once.

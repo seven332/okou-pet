@@ -170,6 +170,7 @@ void handle_voice(pet::Pet& state, std::uint64_t now, std::uint32_t entropy)
     constexpr std::array actions{
         Action::Feed, Action::Game, Action::Toilet, Action::Sleep, Action::Status, Action::Care,
         Action::Back, Action::Wake, Action::Manual, Action::Auto, Action::Pet,
+        Action::SelectStars, Action::SelectCookie, Action::SelectFaces, Action::SelectBeat,
     };
     static_assert(actions.size() == VOICE_NONE - VOICE_FEED);
     if (command >= VOICE_FEED && command < VOICE_NONE) state.hear(actions[command - VOICE_FEED], now, entropy);

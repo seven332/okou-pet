@@ -65,6 +65,10 @@ static const char *const COMMANDS[][3] = {
     {"yi qi wan", "wo lai wan", "wo men yi qi wan"},   // Player mode
     {"zi ji wan", "ni zi ji wan", "zi dong wan"},      // Automatic mode
     {"mo mo", "mo mo ni", "mo yi xia"},               // Pet
+    {"zhui xing xing", "jie xing xing", "zhua xing xing"},
+    {"zhao bing gan", "xun zhao bing gan", "cai bing gan"},
+    {"biao qing pei dui", "cai biao qing", "pei biao qing"},
+    {"pai jie zou", "pai shou you xi", "gen zhe pai"},
 };
 _Static_assert(sizeof COMMANDS / sizeof COMMANDS[0] == VOICE_NONE + 1, "Voice command count");
 _Static_assert(sizeof COMMANDS / sizeof COMMANDS[0][0] <= ESP_MN_MAX_PHRASE_NUM, "Voice phrase capacity");

@@ -9,6 +9,7 @@ constexpr std::uint64_t kSleepRecovery = 5 * 60 * 1000;
 constexpr std::uint64_t kShakeDuration = 420;
 constexpr int kStarReachDuration = 150;
 constexpr int kStarReturnDuration = 200;
+constexpr std::uint64_t kBeatInterval = 520;
 
 void add(int& value, int delta)
 {
@@ -70,7 +71,11 @@ Expression Pet::expression(std::uint64_t now) const
     case Scene::Meal: return {Laugh};
     case Scene::Toilet: return {relieved(now) ? Happy : Confused};
     case Scene::Choose: return {Happy};
-    case Scene::Play: return {star_phase_ == StarPhase::Returning ? Happy : Idle};
+    case Scene::Play:
+        if (game_ == Game::Stars) return {star_phase_ == StarPhase::Returning ? Happy : Idle};
+        if (prompt_phase_ == PromptPhase::Feedback) return {prompt_correct_ ? Happy : Confused};
+        if (game_ == Game::Faces) return {kMatchMoods[prompt_target_]};
+        return {game_ == Game::Cookie ? Think : Idle};
     case Scene::Finish: return {Party};
     case Scene::Home: {
         const auto expression = home_expression();
@@ -94,7 +99,7 @@ void Pet::hear(int mood, std::uint64_t now)
 void Pet::hear(Action action, std::uint64_t now, std::uint32_t entropy)
 {
     if (!voice_enabled() || (scene_ == Scene::Sleep && action != Action::Wake) || shake_need_cue(now)) return;
-    // The existing player phrase opens the mode picker from home and care.
+    // The existing player phrase opens the game picker from home and care.
     if (action == Action::Manual && (scene_ == Scene::Home || scene_ == Scene::Care)) action = Action::Game;
     act(action, now, entropy);
 }
@@ -113,7 +118,7 @@ bool Pet::rotates() const
 
 bool Pet::can_start_care() const
 {
-    return scene_ == Scene::Home || scene_ == Scene::Care || scene_ == Scene::Choose;
+    return scene_ == Scene::Home || scene_ == Scene::Care || scene_ == Scene::Games || scene_ == Scene::Choose;
 }
 
 std::uint64_t Pet::cue_shake_elapsed(std::uint64_t now) const
@@ -143,6 +148,10 @@ void Pet::start_game(bool automatic, std::uint64_t now, std::uint32_t entropy)
     enter(Scene::Play, now);
     score_ = 0;
     auto_game_ = automatic;
+    if (game_ != Game::Stars) {
+        start_prompt(now, entropy);
+        return;
+    }
     star_ = entropy % kStars.size();
     star_phase_ = StarPhase::Ready;
     next_auto_star_ = now + 570 + entropy % 571;
@@ -158,7 +167,7 @@ void Pet::reach_for_star(std::uint64_t now, std::uint32_t entropy)
 
 Point Pet::game_avatar_offset(std::uint64_t now) const
 {
-    if (scene_ != Scene::Play || star_phase_ == StarPhase::Ready) return {};
+    if (scene_ != Scene::Play || game_ != Game::Stars || star_phase_ == StarPhase::Ready) return {};
 
     constexpr Point center{kGameAvatar.x + kGameAvatar.width / 2, kGameAvatar.y + kGameAvatar.height / 2};
     const auto target = star();
@@ -168,6 +177,62 @@ Point Pet::game_avatar_offset(std::uint64_t now) const
     const int elapsed = static_cast<int>(std::min<std::uint64_t>(now - star_phase_at_, duration));
     const int progress = returning ? duration - elapsed : elapsed;
     return {offset.x * progress / duration, offset.y * progress / duration};
+}
+
+void Pet::start_prompt(std::uint64_t now, std::uint32_t entropy)
+{
+    prompt_target_ = game_ == Game::Beat ? 1 : entropy % kMatchMoods.size();
+    prompt_pick_ = -1;
+    prompt_correct_ = false;
+    prompt_phase_ = game_ == Game::Faces ? PromptPhase::Answer : PromptPhase::Preview;
+    prompt_at_ = now + (game_ == Game::Beat ? kBeatInterval : game_ == Game::Cookie ? 780 : 440);
+    ++revision_;
+}
+
+bool Pet::accepts_prompt() const
+{
+    return game_ != Game::Stars && (prompt_phase_ == PromptPhase::Answer ||
+           (game_ == Game::Beat && prompt_phase_ != PromptPhase::Feedback));
+}
+
+void Pet::answer_prompt(int choice, std::uint64_t now)
+{
+    prompt_correct_ = prompt_phase_ == PromptPhase::Answer && choice == prompt_target_;
+    prompt_pick_ = choice;
+    if (prompt_correct_) ++score_;
+    prompt_phase_ = PromptPhase::Feedback;
+    prompt_at_ = now + 620;
+    ++revision_;
+}
+
+void Pet::tick_prompt(std::uint64_t now, std::uint32_t entropy)
+{
+    if (now < prompt_at_) return;
+
+    switch (prompt_phase_) {
+    case PromptPhase::Preview:
+        prompt_phase_ = game_ == Game::Beat ? PromptPhase::SecondBeat : PromptPhase::Answer;
+        prompt_at_ = now + (game_ == Game::Beat ? kBeatInterval : 440);
+        ++revision_;
+        break;
+    case PromptPhase::SecondBeat:
+        prompt_phase_ = PromptPhase::Answer;
+        prompt_at_ = now + (auto_game_ ? 280 : kBeatInterval);
+        ++revision_;
+        break;
+    case PromptPhase::Answer:
+        if (auto_game_) {
+            const bool correct = entropy % 100 < 85;
+            const int miss = game_ == Game::Beat ? -1 : (prompt_target_ + 1) % 3;
+            answer_prompt(correct ? prompt_target_ : miss, now);
+        } else if (game_ == Game::Beat) {
+            answer_prompt(-1, now);
+        }
+        break;
+    case PromptPhase::Feedback:
+        start_prompt(now, entropy);
+        break;
+    }
 }
 
 void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
@@ -189,7 +254,16 @@ void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
         if (can_start_care()) enter(Scene::Meal, now);
         break;
     case Action::Game:
-        if (can_start_care() && scene_ != Scene::Choose) enter(Scene::Choose, now);
+        if (scene_ == Scene::Home || scene_ == Scene::Care) enter(Scene::Games, now);
+        break;
+    case Action::SelectStars:
+    case Action::SelectCookie:
+    case Action::SelectFaces:
+    case Action::SelectBeat:
+        if (scene_ == Scene::Games) {
+            game_ = static_cast<Game>(static_cast<int>(action) - static_cast<int>(Action::SelectStars));
+            enter(Scene::Choose, now);
+        }
         break;
     case Action::Toilet:
         if (can_start_care()) {
@@ -213,11 +287,21 @@ void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
         if (scene_ == Scene::Choose) start_game(action == Action::Auto, now, entropy);
         break;
     case Action::Star:
-        if (scene_ == Scene::Play && !auto_game_ && star_phase_ == StarPhase::Ready &&
+        if (scene_ == Scene::Play && game_ == Game::Stars && !auto_game_ && star_phase_ == StarPhase::Ready &&
             elapsed(now) < kRoundDuration) reach_for_star(now, entropy);
         break;
+    case Action::AnswerLeft:
+    case Action::AnswerCenter:
+    case Action::AnswerRight:
+        if (scene_ == Scene::Play && !auto_game_ && accepts_prompt() && elapsed(now) < kRoundDuration) {
+            const int choice = static_cast<int>(action) - static_cast<int>(Action::AnswerLeft);
+            if (game_ != Game::Beat || choice == 1) answer_prompt(choice, now);
+        }
+        break;
     case Action::Back:
-        if (scene_ == Scene::Status || scene_ == Scene::Care || scene_ == Scene::Choose ||
+        if (scene_ == Scene::Choose) enter(Scene::Games, now);
+        else if (scene_ == Scene::Games) enter(Scene::Care, now);
+        else if (scene_ == Scene::Status || scene_ == Scene::Care ||
             scene_ == Scene::Play || scene_ == Scene::Finish) enter(Scene::Home, now);
         break;
     case Action::None:
@@ -261,7 +345,7 @@ void Pet::tick(std::uint64_t now, std::uint32_t entropy)
         if (elapsed(now) >= 1850) enter(Scene::Home, now);
         break;
     case Scene::Play:
-        if (star_phase_ == StarPhase::Reaching) {
+        if (game_ == Game::Stars && star_phase_ == StarPhase::Reaching) {
             if (now - star_phase_at_ >= kStarReachDuration) {
                 star_phase_ = StarPhase::Returning;
                 star_phase_at_ = now;
@@ -270,17 +354,19 @@ void Pet::tick(std::uint64_t now, std::uint32_t entropy)
             }
             break;
         }
-        if (star_phase_ == StarPhase::Returning) {
+        if (game_ == Game::Stars && star_phase_ == StarPhase::Returning) {
             if (now - star_phase_at_ < kStarReturnDuration) break;
             star_phase_ = StarPhase::Ready;
             star_ = (star_ + 1 + entropy % (kStars.size() - 1)) % kStars.size();
             ++revision_;
         }
         if (elapsed(now) >= kRoundDuration) {
-            if (!auto_game_) care_.best = std::max(care_.best, static_cast<std::uint16_t>(score_));
+            if (!auto_game_ && game_ == Game::Stars) care_.best = std::max(care_.best, static_cast<std::uint16_t>(score_));
             add(care_.happiness, 25);
             add(care_.energy, -20);
             enter(Scene::Finish, now);
+        } else if (game_ != Game::Stars) {
+            tick_prompt(now, entropy);
         } else if (auto_game_ && now >= next_auto_star_) {
             reach_for_star(now, entropy);
         }
@@ -312,10 +398,27 @@ Action Pet::hit(Point point) const
         if (kGameButtons[0].contains(point)) return Action::Manual;
         if (kGameButtons[1].contains(point)) return Action::Auto;
         break;
+    case Scene::Games:
+        for (unsigned index = 0; index < kGameSelection.size(); ++index) {
+            if (kGameSelection[index].contains(point)) {
+                return static_cast<Action>(static_cast<int>(Action::SelectStars) + index);
+            }
+        }
+        break;
     case Scene::Play: {
+        if (auto_game_) break;
+        if (game_ != Game::Stars) {
+            if (!accepts_prompt()) break;
+            for (unsigned index = 0; index < kPromptButtons.size(); ++index) {
+                if ((game_ != Game::Beat || index == 1) && kPromptButtons[index].contains(point)) {
+                    return static_cast<Action>(static_cast<int>(Action::AnswerLeft) + index);
+                }
+            }
+            break;
+        }
         const auto x = point.x - star().x;
         const auto y = point.y - star().y;
-        if (!auto_game_ && star_phase_ == StarPhase::Ready &&
+        if (star_phase_ == StarPhase::Ready &&
             x * x + y * y <= kStarRadius * kStarRadius) return Action::Star;
         break;
     }
