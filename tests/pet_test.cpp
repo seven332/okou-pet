@@ -294,7 +294,8 @@ void test_prompt_games()
         cookie.tick(1940, 2);
         assert(cookie.prompt_phase() == PromptPhase::Preview && cookie.prompt_target() == 2);
         cookie.tick(20100, 0);
-        assert(cookie.scene() == Scene::Finish && cookie.care().best == 0 && cookie.care().energy == 65);
+        assert(cookie.scene() == Scene::Finish && cookie.care().best == 0);
+        assert(cookie.record().energy == 65 * kCareUnitsPerPoint - 20 * 25);
 
         Pet faces(Care{}, 0);
         faces.hear(Action::Game, 10, 0);
@@ -340,8 +341,11 @@ void test_prompt_games()
         beat.tick(first + 3500, 0);
         assert(beat.prompt_phase() == PromptPhase::Feedback && beat.score() == 1);
         assert(beat.prompt_pick() == -1 && !beat.early_beat());
-        beat.act(Action::Back, first + 3510, 0);
-        assert(beat.scene() == Scene::Home && beat.care() == Care{});
+        const auto exit_at = first + 3510;
+        beat.act(Action::Back, exit_at, 0);
+        Pet idle(Care{}, 0);
+        idle.tick(exit_at, 0);
+        assert(beat.scene() == Scene::Home && beat.care() == idle.care());
     }
 }
 
