@@ -242,11 +242,11 @@ extern "C" void app_main()
     if (nvs_open("okou_pet", NVS_READWRITE, &save) != ESP_OK) {
         ESP_LOGW(kTag, "Care storage unavailable");
     }
-    const auto stored = load_care(save);
-    pet::Pet state(stored, esp_timer_get_time() / 1000);
+    const auto restored_care = load_care(save);
+    pet::Pet state(restored_care, esp_timer_get_time() / 1000);
     auto saved_care = state.care();
-    bool saved_sleep = stored.sleep_seconds != pet::kAwake;
-    bool saved_utc = stored.utc_seconds != 0;
+    bool saved_sleep = restored_care.sleep_seconds != pet::kAwake;
+    bool saved_utc = restored_care.utc_seconds != 0;
     bool clock_ready = false;
     bool held = false;
     bool reported = false;
