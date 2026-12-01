@@ -39,9 +39,9 @@ void text(lgfx::LGFX_Sprite& canvas, const char* label, int x, int y, float size
 }
 
 void button(lgfx::LGFX_Sprite& canvas, Rect rect, const char* label, bool primary = false,
-            Image art = {nullptr, 0})
+            Image art = {nullptr, 0}, bool missed = false)
 {
-    canvas.fillRoundRect(rect.x, rect.y, rect.width, rect.height, 20, primary ? kLime : kPaper);
+    canvas.fillRoundRect(rect.x, rect.y, rect.width, rect.height, 20, missed ? 0xffe5c8 : primary ? kLime : kPaper);
     canvas.drawRoundRect(rect.x, rect.y, rect.width, rect.height, 20, kLine);
     const int center = rect.x + rect.width / 2;
     if (art.data) {
@@ -75,6 +75,20 @@ Image need_icon(Cue cue)
     case Cue::LowBattery: return image(icons::low_battery);
     default: return {nullptr, 0};
     }
+}
+
+constexpr const char* kGameNames[]{"追星星", "找饼干", "表情配对", "拍节奏"};
+
+void draw_game_picker(lgfx::LGFX_Sprite& canvas)
+{
+    constexpr std::array icons_for_game{
+        image(icons::star), image(icons::cookie), image(icons::smile), image(icons::sparkles),
+    };
+    text(canvas, "选个游戏", 233, 102, 1.6f);
+    for (unsigned i = 0; i < kGameSelection.size(); ++i) {
+        button(canvas, kGameSelection[i], kGameNames[i], false, icons_for_game[i]);
+    }
+    button(canvas, kBackButton, "返回");
 }
 
 Rect avatar_position(Scene scene)
@@ -140,6 +154,37 @@ void draw_home(lgfx::LGFX_Sprite& canvas, const Pet& state, Expression expressio
     }
 }
 
+void draw_prompt(lgfx::LGFX_Sprite& canvas, const Pet& state)
+{
+    const auto phase = state.prompt_phase();
+    const bool feedback = phase == PromptPhase::Feedback;
+    if (state.game() == Game::Beat) {
+        const char* label = phase == PromptPhase::Preview ? "1" : phase == PromptPhase::SecondBeat ? "2" : "拍手";
+        button(canvas, kPromptButtons[1], label, phase == PromptPhase::Answer || state.prompt_correct(),
+               {nullptr, 0}, feedback && !state.prompt_correct());
+        text(canvas, feedback ? (state.prompt_correct() ? "+1 分" : state.early_beat() ? "拍早了" : "没跟上") :
+             phase == PromptPhase::Answer ? "现在拍！" : "第三拍拍手", 233, 371);
+        return;
+    }
+
+    constexpr const char* plates[]{"1", "2", "3"};
+    constexpr const char* faces[]{"开心", "眨眼", "思考"};
+    for (int i = 0; i < static_cast<int>(kPromptButtons.size()); ++i) {
+        const bool right = i == state.prompt_target();
+        const bool missed = feedback && !right && i == state.prompt_pick();
+        if (state.game() == Game::Faces) {
+            button(canvas, kPromptButtons[i], faces[i], feedback && right, fallback(kMatchMoods[i]), missed);
+        } else {
+            const bool show_cookie = right && (phase == PromptPhase::Preview || feedback);
+            button(canvas, kPromptButtons[i], plates[i], feedback && right,
+                   show_cookie ? image(icons::cookie) : image(icons::plate), missed);
+        }
+    }
+    const char* label = state.game() == Game::Faces ? "选一样的表情" :
+                        phase == PromptPhase::Preview ? "记住饼干的位置" : "饼干在哪个盘子？";
+    text(canvas, feedback ? (state.prompt_correct() ? "+1 分" : "再试一次") : label, 233, 371);
+}
+
 void draw_game(lgfx::LGFX_Sprite& canvas, const Pet& state, std::uint64_t now)
 {
     const auto remaining = kRoundDuration - std::min(state.elapsed(now), kRoundDuration);
@@ -150,7 +195,9 @@ void draw_game(lgfx::LGFX_Sprite& canvas, const Pet& state, std::uint64_t now)
     text(canvas, title, 344, 96, 1.25f);
     canvas.fillRoundRect(150, 111, 166, 5, 2, 0xe4e9da);
     canvas.fillRect(150, 111, remaining * 166 / kRoundDuration, 5, 0x789e26);
-    if (state.star_visible()) {
+    if (state.game() != Game::Stars) {
+        draw_prompt(canvas, state);
+    } else if (state.star_visible()) {
         const auto star = state.star();
         canvas.fillCircle(star.x, star.y, kStarRadius, kLime);
         icon(canvas, image(icons::star), star.x - 24, star.y - 24, 48);
@@ -169,8 +216,9 @@ void draw_pet(lgfx::LGFX_Sprite& canvas, const pet::Pet& state, const AvatarClip
 
     canvas.setFont(&lgfx::fonts::efontCN_16);
     canvas.setTextDatum(lgfx::textdatum_t::middle_center);
-    if (scene != Scene::Status) {
+    if (scene != Scene::Status && scene != Scene::Games) {
         auto rect = avatar_position(scene);
+        if (scene == Scene::Play && state.game() != Game::Stars) rect = {168, 140, 130, 130};
         const auto offset = state.game_avatar_offset(now);
         rect.x += offset.x;
         rect.y += offset.y;
@@ -196,9 +244,11 @@ void draw_pet(lgfx::LGFX_Sprite& canvas, const pet::Pet& state, const AvatarClip
         button(canvas, kCareButtons[3], "睡觉", false, image(icons::moon));
         button(canvas, kBackButton, "返回");
         break;
+    case Scene::Games:
+        draw_game_picker(canvas);
+        break;
     case Scene::Choose:
-        icon(canvas, image(icons::star), 146, 248, 30);
-        text(canvas, "追星星", 245, 264, 1.5f);
+        text(canvas, kGameNames[static_cast<unsigned>(state.game())], 233, 264, 1.5f);
         button(canvas, kGameButtons[0], "一起玩", true);
         button(canvas, kGameButtons[1], "自己玩");
         button(canvas, kBackButton, "返回");
@@ -230,10 +280,12 @@ void draw_pet(lgfx::LGFX_Sprite& canvas, const pet::Pet& state, const AvatarClip
         text(canvas, caption, 233, 268, 1.62f);
         if (state.auto_game()) {
             text(canvas, "Okou 自己玩", 233, 318);
-        } else {
+        } else if (state.game() == Game::Stars) {
             icon(canvas, image(icons::trophy), 147, 302, 34);
             std::snprintf(caption, sizeof caption, "最高分 %u", static_cast<unsigned>(state.care().best));
             text(canvas, caption, 247, 319);
+        } else {
+            text(canvas, kGameNames[static_cast<unsigned>(state.game())], 233, 318);
         }
         button(canvas, kBackButton, "回首页", true);
         break;
