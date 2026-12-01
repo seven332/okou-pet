@@ -404,7 +404,7 @@ void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
         break;
     case Action::Sleep:
         if (can_start_care()) {
-            settle_before_care(now);
+            if (life_.toilet < kUrgentToilet) settle_before_care(now);
             if (life_.toilet >= kUrgentToilet) {
                 toilet_wake_ = true;
                 enter(Scene::Home, now);

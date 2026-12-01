@@ -425,6 +425,14 @@ void test_time_and_save()
     assert(!manual.awaiting_time() && manual.record().utc_seconds == 0);
     manual.sync_time(utc + 10000, 120000);
     assert(manual.scene() == Scene::Home && manual.care().hunger == 24);
+
+    Pet urgent_checkpoint(Care{20,60,70,85,404}, 0);
+    urgent_checkpoint.sync_time(utc, 0);
+    Pet refused(urgent_checkpoint.record(), 0);
+    refused.act(Action::Sleep, 60000, 0);
+    assert(refused.scene() == Scene::Home && refused.awaiting_time());
+    refused.sync_time(utc + 3600, 60000);
+    assert((refused.care() == Care{28,58,76,78,404}));
 }
 
 int main()
