@@ -4,32 +4,82 @@
 
 namespace pet {
 namespace {
-constexpr std::uint64_t kNeedsPeriod = 15 * 60 * 1000;
-constexpr std::uint64_t kSleepRecovery = 5 * 60 * 1000;
+constexpr std::uint32_t kSleepDuration = 8 * 60 * 60;
+constexpr std::uint32_t kUrgentToilet = 70 * kCareUnitsPerPoint;
+constexpr std::uint32_t kFull = 100 * kCareUnitsPerPoint;
+constexpr int kHungerPerSecond = 32;
+constexpr int kToiletPerSecond = 24;
+constexpr int kAwakeEnergyPerSecond = -25;
+constexpr int kSleepingEnergyPerSecond = 50;
+constexpr int kHappinessPerSecond = -8;
 constexpr std::uint64_t kShakeDuration = 420;
 constexpr int kStarReachDuration = 150;
 constexpr int kStarReturnDuration = 200;
 constexpr std::uint64_t kBeatInterval = 520;
 
-void add(int& value, int delta)
+void add_units(std::uint32_t& value, std::int64_t delta)
 {
-    value = std::clamp(value + delta, 0, 100);
+    value = static_cast<std::uint32_t>(std::clamp<std::int64_t>(value + delta, 0, kFull));
+}
+
+void add_points(std::uint32_t& value, int delta)
+{
+    add_units(value, static_cast<std::int64_t>(delta) * kCareUnitsPerPoint);
+}
+
+CareRecord make_record(Care care)
+{
+    const auto units = [](int points) { return static_cast<std::uint32_t>(points) * kCareUnitsPerPoint; };
+    return {units(care.hunger), units(care.happiness), units(care.toilet), units(care.energy), care.best};
 }
 }
 
-SaveData encode(const Care& care)
+SaveData encode(const CareRecord& record)
 {
-    return {1, static_cast<std::uint8_t>(care.hunger), static_cast<std::uint8_t>(care.happiness),
-            static_cast<std::uint8_t>(care.toilet), static_cast<std::uint8_t>(care.energy),
-            static_cast<std::uint8_t>(care.best), static_cast<std::uint8_t>(care.best >> 8)};
+    SaveData data{2};
+    auto out = data.begin() + 1;
+    const auto write = [&out](std::uint64_t value, unsigned bytes) {
+        for (unsigned i = 0; i < bytes; ++i) {
+            *out++ = static_cast<std::uint8_t>(value);
+            value >>= 8;
+        }
+    };
+    write(record.hunger, 4);
+    write(record.happiness, 4);
+    write(record.toilet, 4);
+    write(record.energy, 4);
+    write(record.best, 2);
+    write(record.sleep_seconds, 4);
+    write(record.utc_seconds, 8);
+    return data;
 }
 
-bool decode(const SaveData& data, Care& care)
+bool decode(const std::uint8_t* data, std::size_t size, CareRecord& record)
 {
-    if (data[0] != 1 || std::any_of(data.begin() + 1, data.begin() + 5, [](int value) { return value > 100; })) {
-        return false;
+    if (size == 7 && data[0] == 1) {
+        if (std::any_of(data + 1, data + 5, [](int value) { return value > 100; })) return false;
+        record = make_record({data[1], data[2], data[3], data[4],
+                              static_cast<std::uint16_t>(data[5] | (data[6] << 8))});
+        return true;
     }
-    care = {data[1], data[2], data[3], data[4], static_cast<std::uint16_t>(data[5] | (data[6] << 8))};
+    if (size != SaveData{}.size() || data[0] != 2) return false;
+    const auto* in = data + 1;
+    const auto read = [&in](unsigned bytes) {
+        std::uint64_t value = 0;
+        for (unsigned i = 0; i < bytes; ++i) value |= static_cast<std::uint64_t>(*in++) << (i * 8);
+        return value;
+    };
+    CareRecord saved;
+    saved.hunger = static_cast<std::uint32_t>(read(4));
+    saved.happiness = static_cast<std::uint32_t>(read(4));
+    saved.toilet = static_cast<std::uint32_t>(read(4));
+    saved.energy = static_cast<std::uint32_t>(read(4));
+    saved.best = static_cast<std::uint16_t>(read(2));
+    saved.sleep_seconds = static_cast<std::uint32_t>(read(4));
+    saved.utc_seconds = read(8);
+    if (std::max({saved.hunger, saved.happiness, saved.toilet, saved.energy}) > kFull ||
+        (saved.sleep_seconds != kAwake && saved.sleep_seconds >= kSleepDuration)) return false;
+    record = saved;
     return true;
 }
 
@@ -49,19 +99,33 @@ unsigned FrameSequence::next()
 }
 
 Pet::Pet(Care care, std::uint64_t now)
-    : care_(care), scene_at_(now), next_needs_(now + kNeedsPeriod) {}
+    : Pet(make_record(care), now) {}
+
+Pet::Pet(CareRecord record, std::uint64_t now)
+    : life_(record), scene_(record.sleep_seconds == kAwake ? Scene::Home : Scene::Sleep),
+      scene_at_(now), life_at_(now), awaiting_time_(record.utc_seconds != 0) {}
+
+Care Pet::care() const
+{
+    const auto points = [](std::uint32_t value) { return static_cast<int>(value / kCareUnitsPerPoint); };
+    return {points(life_.hunger), points(life_.happiness), points(life_.toilet), points(life_.energy), life_.best};
+}
 
 Expression Pet::home_expression() const
 {
+    const auto care = this->care();
+    if (toilet_wake_ && life_.toilet >= kUrgentToilet) {
+        return {selected_ < 0 ? Sweat : static_cast<Mood>(selected_), Cue::Toilet, true};
+    }
     if (selected_ >= 0) return {static_cast<Mood>(selected_)};
-    if (band(care_.toilet) == 2) return {Sweat, Cue::Toilet, true};
-    if (band(care_.hunger) == 2) return {Please, Cue::Food, true};
-    if (band(care_.energy) == 0) return {Sleepy, Cue::LowBattery, true};
-    if (band(care_.happiness) == 0) return {Pout, Cue::Sad};
-    if (band(care_.toilet) == 1) return {Confused, Cue::Toilet};
-    if (band(care_.hunger) == 1) return {Think, Cue::Food};
-    if (band(care_.energy) == 1) return {Idle, Cue::Tired};
-    return {band(care_.happiness) == 2 ? Happy : automatic_pose_};
+    if (band(care.toilet) == 2) return {Sweat, Cue::Toilet, true};
+    if (band(care.hunger) == 2) return {Please, Cue::Food, true};
+    if (band(care.energy) == 0) return {Sleepy, Cue::LowBattery, true};
+    if (band(care.happiness) == 0) return {Pout, Cue::Sad};
+    if (band(care.toilet) == 1) return {Confused, Cue::Toilet};
+    if (band(care.hunger) == 1) return {Think, Cue::Food};
+    if (band(care.energy) == 1) return {Idle, Cue::Tired};
+    return {band(care.happiness) == 2 ? Happy : automatic_pose_};
 }
 
 Expression Pet::expression(std::uint64_t now) const
@@ -112,7 +176,7 @@ void Pet::next_automatic_pose(std::uint32_t entropy)
 
 bool Pet::rotates() const
 {
-    return scene_ == Scene::Home && selected_ < 0 && band(care_.happiness) == 1 &&
+    return scene_ == Scene::Home && selected_ < 0 && band(care().happiness) == 1 &&
            home_expression().cue == Cue::None;
 }
 
@@ -235,12 +299,79 @@ void Pet::tick_prompt(std::uint64_t now, std::uint32_t entropy)
     }
 }
 
+void Pet::advance_life(std::uint64_t seconds, std::uint64_t now)
+{
+    const auto before = care();
+    if (life_.sleep_seconds != kAwake) {
+        const auto until_rested = kSleepDuration - life_.sleep_seconds;
+        const auto until_toilet = life_.toilet >= kUrgentToilet ? 0u :
+            (kUrgentToilet - life_.toilet + kToiletPerSecond - 1) / kToiletPerSecond;
+        const auto slept = static_cast<std::uint32_t>(std::min<std::uint64_t>(seconds, std::min(until_rested, until_toilet)));
+        add_units(life_.hunger, slept * kHungerPerSecond);
+        add_units(life_.toilet, slept * kToiletPerSecond);
+        add_units(life_.energy, slept * kSleepingEnergyPerSecond);
+        life_.sleep_seconds += slept;
+        seconds -= slept;
+        if (slept == until_toilet || slept == until_rested) {
+            toilet_wake_ = slept == until_toilet;
+            if (slept == until_rested) life_.energy = kFull;
+            life_.sleep_seconds = kAwake;
+            enter(Scene::Home, now);
+        }
+    }
+
+    // After fifty awake hours, even the slowest-changing need has reached its limit.
+    const auto awake = static_cast<std::int64_t>(std::min<std::uint64_t>(seconds, 50 * 60 * 60));
+    add_units(life_.hunger, awake * kHungerPerSecond);
+    add_units(life_.toilet, awake * kToiletPerSecond);
+    add_units(life_.energy, awake * kAwakeEnergyPerSecond);
+    add_units(life_.happiness, awake * kHappinessPerSecond);
+    if (!(before == care())) ++revision_;
+}
+
+void Pet::tick_life(std::uint64_t now)
+{
+    if (awaiting_time_) return;
+    const auto seconds = (now - life_at_) / 1000;
+    if (!seconds) return;
+    life_at_ += seconds * 1000;
+    if (life_.utc_seconds) life_.utc_seconds += seconds;
+    advance_life(seconds, now);
+}
+
+void Pet::sync_time(std::uint64_t utc_seconds, std::uint64_t now)
+{
+    if (!utc_seconds || (life_.utc_seconds && !awaiting_time_)) return;
+    if (awaiting_time_) {
+        if (utc_seconds < life_.utc_seconds) return;
+        const auto uptime = (now - life_at_) / 1000;
+        const auto since_save = utc_seconds - life_.utc_seconds;
+        advance_life(std::max(uptime, since_save), now);
+        awaiting_time_ = false;
+    } else {
+        tick_life(now);
+    }
+    life_at_ = now;
+    life_.utc_seconds = utc_seconds;
+}
+
+void Pet::settle_before_care(std::uint64_t now)
+{
+    if (awaiting_time_) {
+        // Keep the action's causal order when the preceding wall-clock interval is unknown.
+        awaiting_time_ = false;
+        life_.utc_seconds = 0;
+    }
+    tick_life(now);
+}
+
 void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
 {
     switch (action) {
     case Action::Pet:
         if (scene_ != Scene::Home || shake_need_cue(now)) return;
-        add(care_.happiness, 8);
+        settle_before_care(now);
+        add_points(life_.happiness, 8);
         react_until_ = now + 1100;
         ++revision_;
         break;
@@ -272,14 +403,24 @@ void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
         }
         break;
     case Action::Sleep:
-        if (can_start_care()) enter(Scene::Sleep, now);
+        if (can_start_care()) {
+            settle_before_care(now);
+            if (life_.toilet >= kUrgentToilet) {
+                toilet_wake_ = true;
+                enter(Scene::Home, now);
+            } else {
+                life_.sleep_seconds = 0;
+                enter(Scene::Sleep, now);
+            }
+        }
         break;
     case Action::Wake:
         if (scene_ == Scene::Sleep) {
-            const auto slept = elapsed(now);
-            next_needs_ += slept;
-            if (slept >= kSleepRecovery) care_.energy = 100;
-            enter(Scene::Home, now);
+            settle_before_care(now);
+            if (scene_ == Scene::Sleep) {
+                life_.sleep_seconds = kAwake;
+                enter(Scene::Home, now);
+            }
         }
         break;
     case Action::Manual:
@@ -315,16 +456,7 @@ void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
 
 void Pet::tick(std::uint64_t now, std::uint32_t entropy)
 {
-    if (scene_ != Scene::Sleep && now >= next_needs_) {
-        const auto elapsed_periods = 1 + (now - next_needs_) / kNeedsPeriod;
-        const auto steps = static_cast<int>(std::min<std::uint64_t>(elapsed_periods, 25));
-        next_needs_ += elapsed_periods * kNeedsPeriod;
-        add(care_.hunger, 8 * steps);
-        add(care_.toilet, 5 * steps);
-        add(care_.happiness, -4 * steps);
-        add(care_.energy, -4 * steps);
-        ++revision_;
-    }
+    tick_life(now);
     switch (scene_) {
     case Scene::Home:
         if (react_until_ && now >= react_until_) {
@@ -334,15 +466,18 @@ void Pet::tick(std::uint64_t now, std::uint32_t entropy)
         break;
     case Scene::Meal:
         if (elapsed(now) >= 1500) {
-            add(care_.hunger, -35);
-            add(care_.happiness, 8);
-            add(care_.toilet, 20);
+            settle_before_care(now);
+            add_points(life_.hunger, -35);
+            add_points(life_.happiness, 8);
+            add_points(life_.toilet, 20);
             enter(Scene::Home, now);
         }
         break;
     case Scene::Toilet:
         if (relieved(now) && !toilet_done_) {
-            care_.toilet = 0;
+            settle_before_care(now);
+            life_.toilet = 0;
+            toilet_wake_ = false;
             toilet_done_ = true;
             ++revision_;
         }
@@ -365,9 +500,10 @@ void Pet::tick(std::uint64_t now, std::uint32_t entropy)
             ++revision_;
         }
         if (elapsed(now) >= kRoundDuration) {
-            if (!auto_game_ && game_ == Game::Stars) care_.best = std::max(care_.best, static_cast<std::uint16_t>(score_));
-            add(care_.happiness, 25);
-            add(care_.energy, -20);
+            settle_before_care(now);
+            if (!auto_game_ && game_ == Game::Stars) life_.best = std::max(life_.best, static_cast<std::uint16_t>(score_));
+            add_points(life_.happiness, 25);
+            add_points(life_.energy, -20);
             enter(Scene::Finish, now);
         } else if (game_ != Game::Stars) {
             tick_prompt(now, entropy);
