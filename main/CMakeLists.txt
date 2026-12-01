@@ -1,5 +1,5 @@
 set(sources main.cpp avatar_storage.c avatar_clip.cpp pet.cpp pet_view.cpp)
-set(requirements eh_agent driver esp_timer esp_hw_support mbedtls esp_partition nvs_flash)
+set(requirements eh_agent driver esp_netif esp_timer esp_hw_support mbedtls esp_partition nvs_flash)
 if(AVATAR_STAGE_ASSETS)
     set(payload avatar.pack)
 else()

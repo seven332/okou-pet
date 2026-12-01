@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
+#include <ctime>
 
 #include "avatar_storage.h"
 #include "pet_view.h"
@@ -10,6 +11,7 @@
 #include "driver/i2c_master.h"
 #include "eh_agent.h"
 #include "esp_log.h"
+#include "esp_netif_sntp.h"
 #include "esp_random.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -27,7 +29,8 @@ namespace {
 constexpr char kTag[] = "okou-pet";
 constexpr int kScreenEdge = 466;
 constexpr gpio_num_t kLcdReset = GPIO_NUM_1;
-constexpr char kSaveKey[] = "care";
+constexpr char kSaveKey[] = "care_time";
+constexpr std::time_t kEarliestUtc = 1704067200;  // 2024-01-01 UTC.
 static_assert(static_cast<int>(pet::MoodCount) == AVATAR_MOOD_COUNT);
 
 #if !AVATAR_STAGE_ASSETS
@@ -141,18 +144,21 @@ pet::Action read_touch(i2c_master_dev_handle_t touch, const pet::Pet& state, boo
     return state.hit({kScreenEdge - 1 - x, kScreenEdge - 1 - y});
 }
 
-pet::Care load_care(nvs_handle_t store)
+pet::CareRecord load_care(nvs_handle_t store)
 {
-    pet::Care care;
-    pet::SaveData data;
-    std::size_t size = data.size();
-    if (store && nvs_get_blob(store, kSaveKey, data.data(), &size) == ESP_OK && size == data.size()) {
-        pet::decode(data, care);
+    pet::CareRecord record;
+    if (!store) return record;
+    for (const char* key : {kSaveKey, "care"}) {
+        pet::SaveData data;
+        std::size_t size = data.size();
+        if (nvs_get_blob(store, key, data.data(), &size) == ESP_OK && pet::decode(data.data(), size, record)) {
+            return record;
+        }
     }
-    return care;
+    return record;
 }
 
-bool store_care(nvs_handle_t store, const pet::Care& care)
+bool store_care(nvs_handle_t store, const pet::CareRecord& care)
 {
     const auto data = pet::encode(care);
     return nvs_set_blob(store, kSaveKey, data.data(), data.size()) == ESP_OK && nvs_commit(store) == ESP_OK;
@@ -185,6 +191,9 @@ extern "C" void app_main()
     if (agent == ESP_OK) {
         const auto wifi = eh_manage_wifi();
         if (wifi != ESP_OK) ESP_LOGW(kTag, "Wi-Fi service unavailable: %s", esp_err_to_name(wifi));
+        const esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+        const auto clock = esp_netif_sntp_init(&config);
+        if (clock != ESP_OK) ESP_LOGW(kTag, "SNTP unavailable: %s", esp_err_to_name(clock));
     } else {
         ESP_LOGW(kTag, "EspHub unavailable: %s", esp_err_to_name(agent));
     }
@@ -233,8 +242,12 @@ extern "C" void app_main()
     if (nvs_open("okou_pet", NVS_READWRITE, &save) != ESP_OK) {
         ESP_LOGW(kTag, "Care storage unavailable");
     }
-    auto saved_care = load_care(save);
-    pet::Pet state(saved_care, esp_timer_get_time() / 1000);
+    const auto restored_care = load_care(save);
+    pet::Pet state(restored_care, esp_timer_get_time() / 1000);
+    auto saved_care = state.care();
+    bool saved_sleep = restored_care.sleep_seconds != pet::kAwake;
+    bool saved_utc = restored_care.utc_seconds != 0;
+    bool clock_ready = false;
     bool held = false;
     bool reported = false;
     bool sleeping = false;
@@ -247,6 +260,7 @@ extern "C" void app_main()
     std::uint64_t next_touch = 0;
     std::uint64_t next_paint = 0;
     std::uint64_t next_save = 0;
+    std::uint64_t next_clock = 0;
     std::uint64_t next_still_pose = 0;
     bool shook = false;
 
@@ -254,6 +268,14 @@ extern "C" void app_main()
         const auto micros = esp_timer_get_time();
         const auto now = static_cast<std::uint64_t>(micros / 1000);
         const auto random = esp_random();
+        if (!clock_ready && now >= next_clock) {
+            next_clock = now + 1000;
+            const auto utc = std::time(nullptr);
+            if (utc >= kEarliestUtc) {
+                state.sync_time(static_cast<std::uint64_t>(utc), now);
+                clock_ready = !state.awaiting_time();
+            }
+        }
         state.tick(now, random);
         if (now >= next_touch) {
             next_touch = now + 20;
@@ -274,9 +296,13 @@ extern "C" void app_main()
             sleeping = dim;
             display.setBrightness(dim ? 20 : 110);
         }
-        if (save && !(saved_care == state.care()) && now >= next_save) {
-            if (store_care(save, state.care())) {
+        const bool has_utc = state.record().utc_seconds != 0;
+        if (save && !state.awaiting_time() && now >= next_save &&
+            (!(saved_care == state.care()) || saved_sleep != dim || saved_utc != has_utc)) {
+            if (store_care(save, state.record())) {
                 saved_care = state.care();
+                saved_sleep = dim;
+                saved_utc = has_utc;
                 next_save = now + 350;
             } else {
                 next_save = now + 5000;

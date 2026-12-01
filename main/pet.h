@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 namespace pet {
@@ -70,9 +71,22 @@ struct Care {
     }
 };
 
-using SaveData = std::array<std::uint8_t, 7>;
-SaveData encode(const Care& care);
-bool decode(const SaveData& data, Care& care);
+inline constexpr std::uint32_t kCareUnitsPerPoint = 14400;
+inline constexpr std::uint32_t kAwake = UINT32_MAX;
+
+struct CareRecord {
+    std::uint32_t hunger = 20 * kCareUnitsPerPoint;
+    std::uint32_t happiness = 60 * kCareUnitsPerPoint;
+    std::uint32_t toilet = 15 * kCareUnitsPerPoint;
+    std::uint32_t energy = 85 * kCareUnitsPerPoint;
+    std::uint16_t best = 0;
+    std::uint32_t sleep_seconds = kAwake;
+    std::uint64_t utc_seconds = 0;
+};
+
+using SaveData = std::array<std::uint8_t, 31>;
+SaveData encode(const CareRecord& record);
+bool decode(const std::uint8_t* data, std::size_t size, CareRecord& record);
 int band(int value);
 
 class FrameSequence {
@@ -95,6 +109,7 @@ struct Expression {
 class Pet {
 public:
     Pet(Care care, std::uint64_t now);
+    Pet(CareRecord record, std::uint64_t now);
     void act(Action action, std::uint64_t now, std::uint32_t entropy);
     void tick(std::uint64_t now, std::uint32_t entropy);
     void hear(int mood, std::uint64_t now);
@@ -103,7 +118,10 @@ public:
     Action hit(Point point) const;
     Expression expression(std::uint64_t now) const;
 
-    const Care& care() const { return care_; }
+    Care care() const;
+    const CareRecord& record() const { return life_; }
+    bool awaiting_time() const { return awaiting_time_; }
+    void sync_time(std::uint64_t utc_seconds, std::uint64_t now);
     Scene scene() const { return scene_; }
     int score() const { return score_; }
     bool auto_game() const { return auto_game_; }
@@ -137,11 +155,16 @@ private:
     bool can_start_care() const;
     bool shake_need_cue(std::uint64_t now);
     Expression home_expression() const;
+    void advance_life(std::uint64_t seconds, std::uint64_t now);
+    void tick_life(std::uint64_t now);
+    void settle_before_care(std::uint64_t now);
 
-    Care care_;
+    CareRecord life_;
     Scene scene_ = Scene::Home;
     std::uint64_t scene_at_;
-    std::uint64_t next_needs_;
+    std::uint64_t life_at_;
+    bool awaiting_time_;
+    bool toilet_wake_ = false;
     std::uint64_t react_until_ = 0;
     std::uint64_t shake_until_ = 0;
     std::uint64_t next_auto_star_ = 0;

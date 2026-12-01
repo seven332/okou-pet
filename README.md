@@ -3,6 +3,8 @@
 A local desktop virtual pet for the Waveshare ESP32-S3-Touch-AMOLED-1.75C.
 
 - Tap the avatar or use the care menu to feed, play, use the toilet, and sleep. Tap the sleeping screen or say “叫醒” to wake.
+- Hunger and toilet need rise with real elapsed time, including during sleep. Energy recovers gradually while asleep. Okou wakes after eight hours or when toilet need becomes urgent.
+- A saved UTC checkpoint lets the app settle elapsed time after a restart once the system clock is available. With no trustworthy clock, the app initially shows the saved state. A care action taken before synchronization starts a new baseline using known uptime.
 - The status page shows hunger, happiness, toilet need, and energy. When a need emoji is visible, petting and any recognized voice command only shake the emoji for 420 ms. Use the touchscreen care menu to address the need.
 - Pick one of four 20-second games in Together or Solo mode. Catch stars, remember the covered cookie, match Okou's expression, or clap on the third beat. Solo shows Okou play the same game automatically. The Catch Stars player high score and care values are saved in a dedicated NVS namespace.
 - Use Chinese button labels such as “状态”, “照顾”, “喂食”, and “返回” as offline voice commands. Voice can select either game mode and return home from the result. During a round, microphone capture pauses and the touchscreen handles play and exit. Recognition and matched commands stay on the device.
