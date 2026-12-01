@@ -433,6 +433,15 @@ void test_time_and_save()
     assert(refused.scene() == Scene::Home && refused.awaiting_time());
     refused.sync_time(utc + 3600, 60000);
     assert((refused.care() == Care{28,58,76,78,404}));
+
+    Pet near_urgent(Care{20,60,69,85,0}, 0);
+    near_urgent.sync_time(utc, 0);
+    Pet refused_after_uptime(near_urgent.record(), 0);
+    refused_after_uptime.act(Action::Sleep, 600000, 0);
+    assert(refused_after_uptime.scene() == Scene::Home && refused_after_uptime.awaiting_time());
+    assert(refused_after_uptime.expression(600000).cue == Cue::Toilet);
+    refused_after_uptime.sync_time(utc + 3600, 600000);
+    assert(refused_after_uptime.care().toilet == 75);
 }
 
 int main()

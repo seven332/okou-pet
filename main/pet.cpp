@@ -27,6 +27,12 @@ void add_points(std::uint32_t& value, int delta)
     add_units(value, static_cast<std::int64_t>(delta) * kCareUnitsPerPoint);
 }
 
+std::uint32_t seconds_until_urgent(std::uint32_t toilet)
+{
+    if (toilet >= kUrgentToilet) return 0;
+    return (kUrgentToilet - toilet + kToiletPerSecond - 1) / kToiletPerSecond;
+}
+
 CareRecord make_record(Care care)
 {
     const auto units = [](int points) { return static_cast<std::uint32_t>(points) * kCareUnitsPerPoint; };
@@ -114,7 +120,7 @@ Care Pet::care() const
 Expression Pet::home_expression() const
 {
     const auto care = this->care();
-    if (toilet_wake_ && life_.toilet >= kUrgentToilet) {
+    if (toilet_wake_) {
         return {selected_ < 0 ? Sweat : static_cast<Mood>(selected_), Cue::Toilet, true};
     }
     if (selected_ >= 0) return {static_cast<Mood>(selected_)};
@@ -304,8 +310,7 @@ void Pet::advance_life(std::uint64_t seconds, std::uint64_t now)
     const auto before = care();
     if (life_.sleep_seconds != kAwake) {
         const auto until_rested = kSleepDuration - life_.sleep_seconds;
-        const auto until_toilet = life_.toilet >= kUrgentToilet ? 0u :
-            (kUrgentToilet - life_.toilet + kToiletPerSecond - 1) / kToiletPerSecond;
+        const auto until_toilet = seconds_until_urgent(life_.toilet);
         const auto slept = static_cast<std::uint32_t>(std::min<std::uint64_t>(seconds, std::min(until_rested, until_toilet)));
         add_units(life_.hunger, slept * kHungerPerSecond);
         add_units(life_.toilet, slept * kToiletPerSecond);
@@ -404,11 +409,12 @@ void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
         break;
     case Action::Sleep:
         if (can_start_care()) {
-            if (life_.toilet < kUrgentToilet) settle_before_care(now);
-            if (life_.toilet >= kUrgentToilet) {
+            if ((now - life_at_) / 1000 >= seconds_until_urgent(life_.toilet)) {
+                tick_life(now);
                 toilet_wake_ = true;
                 enter(Scene::Home, now);
             } else {
+                settle_before_care(now);
                 life_.sleep_seconds = 0;
                 enter(Scene::Sleep, now);
             }
