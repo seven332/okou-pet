@@ -171,6 +171,7 @@ void handle_voice(pet::Pet& state, std::uint64_t now, std::uint32_t entropy)
         Action::Feed, Action::Game, Action::Toilet, Action::Sleep, Action::Status, Action::Care,
         Action::Back, Action::Wake, Action::Manual, Action::Auto, Action::Pet,
         Action::SelectStars, Action::SelectCookie, Action::SelectFaces, Action::SelectBeat,
+        Action::Home,
     };
     static_assert(actions.size() == VOICE_NONE - VOICE_FEED);
     if (command >= VOICE_FEED && command < VOICE_NONE) state.hear(actions[command - VOICE_FEED], now, entropy);
@@ -296,6 +297,7 @@ extern "C" void app_main()
         const auto mood = state.expression(now).mood;
         const bool changed = drawn_mood != mood;
         const bool frame_due = clip.valid() && state.scene() != pet::Scene::Status &&
+                               state.scene() != pet::Scene::Games &&
                                (changed || micros >= next_frame);
         if (frame_due) {
             clip.advance(mood);

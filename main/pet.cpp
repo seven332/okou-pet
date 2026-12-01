@@ -217,16 +217,16 @@ void Pet::tick_prompt(std::uint64_t now, std::uint32_t entropy)
         break;
     case PromptPhase::SecondBeat:
         prompt_phase_ = PromptPhase::Answer;
-        prompt_at_ = now + (auto_game_ ? 280 : kBeatInterval);
+        prompt_pick_ = auto_game_ && entropy % 100 < 85 ? prompt_target_ : -1;
+        prompt_at_ = now + (prompt_pick_ >= 0 ? 280 : kBeatInterval);
         ++revision_;
         break;
     case PromptPhase::Answer:
-        if (auto_game_) {
+        if (game_ == Game::Beat) {
+            answer_prompt(prompt_pick_, now);
+        } else if (auto_game_) {
             const bool correct = entropy % 100 < 85;
-            const int miss = game_ == Game::Beat ? -1 : (prompt_target_ + 1) % 3;
-            answer_prompt(correct ? prompt_target_ : miss, now);
-        } else if (game_ == Game::Beat) {
-            answer_prompt(-1, now);
+            answer_prompt(correct ? prompt_target_ : (prompt_target_ + 1) % 3, now);
         }
         break;
     case PromptPhase::Feedback:
@@ -303,6 +303,10 @@ void Pet::act(Action action, std::uint64_t now, std::uint32_t entropy)
         else if (scene_ == Scene::Games) enter(Scene::Care, now);
         else if (scene_ == Scene::Status || scene_ == Scene::Care ||
             scene_ == Scene::Play || scene_ == Scene::Finish) enter(Scene::Home, now);
+        break;
+    case Action::Home:
+        if (scene_ == Scene::Status || scene_ == Scene::Care || scene_ == Scene::Games ||
+            scene_ == Scene::Choose || scene_ == Scene::Finish) enter(Scene::Home, now);
         break;
     case Action::None:
         break;

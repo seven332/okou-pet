@@ -14,7 +14,7 @@ enum Mood {
 enum class Scene { Home, Status, Care, Games, Choose, Meal, Toilet, Sleep, Play, Finish };
 enum class Action {
     None, Pet, Status, Care, Feed, Game, Toilet, Sleep, Wake, Manual, Auto, Star, Back,
-    SelectStars, SelectCookie, SelectFaces, SelectBeat, AnswerLeft, AnswerCenter, AnswerRight
+    SelectStars, SelectCookie, SelectFaces, SelectBeat, AnswerLeft, AnswerCenter, AnswerRight, Home
 };
 enum class Game { Stars, Cookie, Faces, Beat };
 enum class PromptPhase { Preview, SecondBeat, Answer, Feedback };

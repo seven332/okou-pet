@@ -260,6 +260,15 @@ void test_voice_navigation()
     assert(automatic.scene() == Scene::Play && automatic.auto_game() && !automatic.voice_enabled());
     automatic.act(Action::Back, 30, 0);
     assert(automatic.scene() == Scene::Home && automatic.voice_enabled());
+
+    Pet menu(Care{}, 0);
+    menu.hear(Action::Game, 10, 0);
+    menu.hear(Action::SelectFaces, 20, 0);
+    menu.hear(Action::Back, 30, 0);
+    assert(menu.scene() == Scene::Games);
+    menu.hear(Action::SelectCookie, 40, 0);
+    menu.hear(Action::Home, 50, 0);
+    assert(menu.scene() == Scene::Home);
 }
 
 void test_prompt_games()
@@ -323,7 +332,15 @@ void test_prompt_games()
         if (automatic) beat.tick(first + 1320, 0);
         else beat.act(Action::AnswerCenter, first + 1320, 0);
         assert(beat.score() == 1 && !beat.early_beat());
-        beat.act(Action::Back, first + 1400, 0);
+        beat.tick(first + 1940, 0);
+        beat.tick(first + 2460, 0);
+        beat.tick(first + 2980, 99);
+        beat.tick(first + 3499, 0);
+        assert(beat.prompt_phase() == PromptPhase::Answer && beat.score() == 1);
+        beat.tick(first + 3500, 0);
+        assert(beat.prompt_phase() == PromptPhase::Feedback && beat.score() == 1);
+        assert(beat.prompt_pick() == -1 && !beat.early_beat());
+        beat.act(Action::Back, first + 3510, 0);
         assert(beat.scene() == Scene::Home && beat.care() == Care{});
     }
 }

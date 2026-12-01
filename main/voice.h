@@ -25,6 +25,7 @@ enum {
     VOICE_SELECT_COOKIE,
     VOICE_SELECT_FACES,
     VOICE_SELECT_BEAT,
+    VOICE_HOME,
     VOICE_NONE
 };
 void avatar_voice_start(i2c_master_bus_handle_t bus, void (*on_command)(int));

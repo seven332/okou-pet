@@ -60,7 +60,7 @@ static const char *const COMMANDS[][3] = {
     {"shui jiao", "wan an", "qu shui ba"},             // Sleep
     {"zhuang tai", "kan zhuang tai", "cha kan zhuang tai"}, // Status
     {"zhao gu", "zhao gu cai dan", "yao zhao gu"},     // Care
-    {"fan hui", "hui shou ye", "shang yi ye"},         // Back
+    {"fan hui", "tui hui", "shang yi ye"},             // Back
     {"jiao xing", "xing xing", "qi chuang"},           // Wake
     {"yi qi wan", "wo lai wan", "wo men yi qi wan"},   // Player mode
     {"zi ji wan", "ni zi ji wan", "zi dong wan"},      // Automatic mode
@@ -69,6 +69,7 @@ static const char *const COMMANDS[][3] = {
     {"zhao bing gan", "xun zhao bing gan", "cai bing gan"},
     {"biao qing pei dui", "cai biao qing", "pei biao qing"},
     {"pai jie zou", "pai shou you xi", "gen zhe pai"},
+    {"hui shou ye", "dao shou ye", "qu shou ye"},
 };
 _Static_assert(sizeof COMMANDS / sizeof COMMANDS[0] == VOICE_NONE + 1, "Voice command count");
 _Static_assert(sizeof COMMANDS / sizeof COMMANDS[0][0] <= ESP_MN_MAX_PHRASE_NUM, "Voice phrase capacity");
